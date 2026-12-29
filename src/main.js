@@ -44,7 +44,7 @@ container.appendChild(renderer.domElement);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.65; // may look up from the ground; animate() keeps it above ground
-controls.maxDistance = 600;
+controls.maxDistance = 900;
 
 // Opening view: ?view= one of these keys; the default is gate.
 const VIEWS = {
@@ -54,6 +54,21 @@ const VIEWS = {
   hangout: { from: [-13.6, 1.8, -164.5], to: [-26, 1.8, -157] },
   field: { from: [-18.4, 1.8, -190], to: [-40, 2.2, -198] },
   chattar: { from: [5.4, 1.8, -190.5], to: [-3, 3.4, -208] },
+  // north and east campus, in the order of the tour
+  walkway: { from: [107.5, 1.8, -215], to: [100.5, 2.2, -226] },
+  mural: { from: [153.5, 1.8, -212.6], to: [165, 2.3, -219.5] },
+  booth: { from: [222, 1.8, -215.6], to: [210, 2, -203] },
+  auditorium: { from: [274, 1.8, -223.5], to: [297, 3.4, -217.5] },
+  academic5: { from: [319, 1.8, -260.2], to: [350, 6, -260.8] },
+  construction: { from: [303, 1.8, -326], to: [318, 7, -372] },
+  library: { from: [263, 1.8, -287.8], to: [249.5, 4.6, -296.5] },
+  eme: { from: [220.4, 1.8, -439], to: [231, 3.8, -423] },
+  halls: { from: [160, 1.8, -497.6], to: [176, 2.8, -513] },
+  sufiaKamal: { from: [108.6, 1.8, -472.4], to: [111, 2.8, -484] },
+  playground: { from: [-84, 1.8, -434.5], to: [-104, 1.9, -470] },
+  gym: { from: [-108, 1.8, -424], to: [-127, 5, -443] },
+  tsc: { from: [-54, 1.8, -222], to: [-57.5, 6.5, -249] },
+  overview: { from: [150, 400, 60], to: [70, 0, -330] },
   map: { from: [95, 400, -60], to: [95, 0, -97] },
 };
 const params = new URLSearchParams(location.search);
@@ -180,11 +195,18 @@ const fpp = createFppVisitMode({
 
 // Buttons for the newer places, in the same bar as the visit mode's own.
 const navBar = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Map View')?.parentElement;
-for (const [label, key] of [['Medical Centre', 'medical'], ['Canteen Garden', 'hangout'], ['Central Field', 'field'], ['Goal Chattar', 'chattar']]) {
+for (const [label, key] of [['Medical Centre', 'medical'], ['Canteen Garden', 'hangout'], ['Central Field', 'field'], ['Goal Chattar', 'chattar'],
+  ['Covered Walkway', 'walkway'], ['Mural', 'mural'], ['Auditorium', 'auditorium'], ['Academic Bldg 5', 'academic5'], ['Building Site', 'construction'],
+  ['Central Library', 'library'], ['EEE / ME Building', 'eme'], ['Student Halls', 'halls'], ['Sufia Kamal Hall', 'sufiaKamal'], ['Playground', 'playground'],
+  ['Gymnasium', 'gym'], ['TSC', 'tsc'], ['Whole Campus', 'overview']]) {
   if (!navBar) break;
   const b = navBar.lastElementChild.cloneNode();
   b.textContent = label;
-  b.addEventListener('click', () => fpp.teleportTo(key));
+  b.addEventListener('click', () => {
+    // the overview is an aerial view, so leave the visit mode the way Map View does
+    if (key === 'overview' && fpp.isActive()) fpp.setActive(false);
+    fpp.teleportTo(key);
+  });
   navBar.insertBefore(b, navBar.lastElementChild);
 }
 

@@ -1,21 +1,35 @@
 import * as THREE from 'three';
-import { adminBuilding, buildings, canopy, hangout, incubator, largeTrees, medicalCentre, paving, roads, rowTrees, water } from '../../data/campusLayout.js';
+import {
+  academicBuildings, academicRoad, adminBuilding, buildings, canopy, constructionSite, coveredWalkway, cseTower, gymnasium, hallFrontage, halls, hangout,
+  incubator, largeTrees, medicalCentre, northCanopy, northContext, northLargeTrees, northRowTrees, paving, roads, rowTrees, tsc, water,
+} from '../../data/campusLayout.js';
 import { distanceToPath, footprint, inside } from '../../data/geo.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { circle } from './Blocks.js';
 import { createFoliageMaterial, instances, rng } from './kit.js';
 
-const solids = [...buildings, ...incubator.wings, medicalCentre, adminBuilding, ...hangout.huts].map(footprint);
+const solids = [
+  ...[...buildings, ...incubator.wings, medicalCentre, adminBuilding, ...hangout.huts].map(footprint),
+  ...[...academicBuildings, ...halls, ...northContext, cseTower, gymnasium, { round: tsc.drum }].flatMap((b) => (b.hall ? [b.hall, b.foyer, b.porch] : [b.round ? circle(b.round.centre, b.round.radius, 20) : b.outline])),
+  tsc.west, tsc.east, tsc.pergola, coveredWalkway.shelter.outline, constructionSite.frame, constructionSite.deck, circle(academicRoad.booth.at, 2.4, 12),
+];
+// walls and roofed paths that trees must keep off: [path, clearance]
+const lines = [
+  [coveredWalkway.path, 3.4], [coveredWalkway.branch, 2.9], [academicRoad.bankWall, 1],
+  ...[...Object.values(hallFrontage.sufiaKamal), ...Object.values(hallFrontage.shamshenNahar)].filter(Array.isArray).map((l) => [l, 2.2]),
+];
 const open = [...paving, ...water, ...incubator.planters, medicalCentre.terrace, medicalCentre.ditch, medicalCentre.porch].map((a) => a.outline);
 
 function clear(p) {
   if (roads.some((r) => distanceToPath(p, r.path) < Math.max(...r.path.map((q) => q[2])) / 2 + 1.3)) return false;
   if (open.some((o) => inside(p, o))) return false;
+  if (lines.some(([path, gap]) => distanceToPath(p, path) < gap)) return false;
   return !solids.some((o) => inside(p, o) || distanceToPath(p, [...o, o[0]]) < 3);
 }
 
 /** A leafy lump: an icosphere pushed in and out. */
-function crownGeometry() {
-  const g = new THREE.IcosahedronGeometry(1, 2);
+function crownGeometry(detail = 2) {
+  const g = new THREE.IcosahedronGeometry(1, detail);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
@@ -112,5 +126,61 @@ export function createTrees(materials) {
   const leaves = instances('crowns', crownGeometry(), createFoliageMaterial(), crowns);
   tints.forEach((c, i) => leaves.setColorAt(i, c));
   g.add(instances('trunks', new THREE.CylinderGeometry(0.16, 0.26, 1, 7), materials.timber, trunks), leaves);
+  return g;
+}
+
+/**
+ * Trees of the north and east campus. Each wood is its own pair of instanced
+ * meshes with coarser crowns, so woods outside the view are skipped.
+ */
+export function createNorthTrees(materials) {
+  const g = new THREE.Group();
+  g.name = 'northTrees';
+  const crown = crownGeometry(1);
+  const fine = crownGeometry(2);
+  const trunk = new THREE.CylinderGeometry(0.16, 0.26, 1, 6);
+  const leaf = createFoliageMaterial();
+  const o = new THREE.Object3D();
+  const emit = (name, geometry, trunks, crowns, tints) => {
+    if (!crowns.length) return;
+    const leaves = instances(`${name}:crowns`, geometry, leaf, crowns);
+    tints.forEach((c, i) => leaves.setColorAt(i, c));
+    g.add(instances(`${name}:trunks`, trunk, materials.timber, trunks), leaves);
+  };
+  const tree = (p, size, shade, trunks, crowns, tints) => {
+    const h = 5.2 * size;
+    o.rotation.set(0, 0, 0);
+    o.position.set(p[0], h / 2, -p[1]);
+    o.scale.set(size, h, size);
+    o.updateMatrix();
+    trunks.push(o.matrix.clone());
+    for (const [x, y, z, s] of [[0, 7.4, 0, 3.1], [-1.7, 6.1, 1, 2.3], [1.8, 6.3, -0.8, 2.4]]) {
+      o.position.set(p[0] + x * size, y * size, -p[1] + z * size);
+      o.rotation.set(shade * 3, shade * 6 + x, 0);
+      o.scale.set(s * size, s * size * 0.86, s * size);
+      o.updateMatrix();
+      crowns.push(o.matrix.clone());
+      tints.push(new THREE.Color().setHSL(0.25 + shade * 0.07, 0.45, 0.3 + ((shade * 7) % 1) * 0.12));
+    }
+  };
+  northCanopy.forEach(({ id, outline, spacing }, k) => {
+    const r = rng(4000 + k * 37);
+    const lists = [[], [], []];
+    const [es, ns] = [outline.map((p) => p[0]), outline.map((p) => p[1])];
+    for (let e = Math.min(...es); e < Math.max(...es); e += spacing) {
+      for (let n = Math.min(...ns); n < Math.max(...ns); n += spacing) {
+        const p = [e + r() * spacing * 0.8, n + r() * spacing * 0.8];
+        const size = (0.8 + r() * 0.5) * Math.min(1.5, spacing / 7.5);
+        const shade = r();
+        if (inside(p, outline) && clear(p)) tree(p, size, shade, ...lists);
+      }
+    }
+    emit(id, crown, ...lists);
+  });
+  const r = rng(4999);
+  const lists = [[], [], []];
+  for (const [e, n, size] of northRowTrees.at) tree([e, n], size, r(), ...lists);
+  for (const t of northLargeTrees) addSpreadingTree(t, r, ...lists);
+  emit('northSpecimens', fine, ...lists);
   return g;
 }

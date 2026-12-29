@@ -1,4 +1,4 @@
-# Campus layout: Main Gate, IT Business Incubator and Goal Chattar
+# Campus layout: Main Gate to Central Field
 
 ![2D layout](campus-map.svg)
 
@@ -32,11 +32,36 @@ Positions live in [`src/data/campusLayout.js`](../src/data/campusLayout.js). The
 | BDSET wing, six storeys | 163 | 78 | satellite | 03–04 |
 | East gallery blocks | 232 and 245 | 88 and 81 | satellite | 03–04 |
 | PME Building | 277 | 36 | satellite | 04 |
+| Covered walkway | 102 | 221 to 244 | tour frames | 08 |
+| East and West Gallery | 142 | 233 | OpenStreetMap | 08 |
+| TSC (round hall and two wings) | −58 | 249 | satellite | none |
+| Calligraphy mural, Old Administration Building | 165 | 220 | building: OpenStreetMap; mural: tour frames | 09 |
+| Guard booth on Academic Road | 218 | 205 | tour frames | 09 |
+| CUET Auditorium | 322 | 220 | OpenStreetMap | 09 |
+| Academic Building 5 | 354 | 261 | OpenStreetMap | 10 |
+| New academic building site | 332 | 363 | satellite | 11 |
+| CSE tower | 311 | 414 | satellite | 11, 13, 15 |
+| Academic Building 1 (Civil) | 274 | 264 | satellite | 09, 12 |
+| Central Library (new building) | 265 | 305 | OpenStreetMap | 12 |
+| Academic Building 2 (EEE and ME) | 259 | 415 | OpenStreetMap | 13 |
+| ME Workshop | 186 | 401 | OpenStreetMap | 13 |
+| Sufia Kamal Hall, front gate | 120 | 488 | satellite | 16–17 |
+| Shamshen Nahar Khan Hall, corner booth | 161 | 507 | satellite | 16 |
+| CUET Central Field (pitch) | −85 | 538 | satellite | 18 |
+| Taposhi Rabeya Hall | 182 | 600 | satellite | 15 |
+| Muktijoddha Hall | −58 | 382 | satellite | 18 |
+| Abu Sayed Hall | −149 | 387 | satellite | 18 |
+| CUET Gymnasium | −132 | 443 | OpenStreetMap | 18–19 |
 
 ## Folder names and real places
 
 - `05_library_and_glass_building` shows the **CUET Medical Centre**, not a library. The frames follow the main road north from the gate with this building on the west side, ambulances are parked in front, and Google labels it "CUET Medical Center". The libraries are about 300 m and 370 m away, near (212, 259) and (265, 305).
 - `07_central_field_and_road` shows the lawn between the basketball court and Goal Chattar. The pitch that OpenStreetMap calls "CUET Central Field" is more than 200 m further north and is not in these frames.
+
+- `08_tsc_and_covered_walkway`: the curved brick-and-glass building is **Administrative Building 2**, which was already modelled. The Teacher-Student Centre is a different building west of Goal Chattar and is in none of the frames. Its model follows the satellite image only: the outline is measured, the facade is an interpretation.
+- `13_mechanical_engineering_building`: the blue board in the frames names the Department of **Electrical and Electronic Engineering**. Google marks Mechanical Engineering at the south end of the same building, so the second board there is inferred.
+- `19_sports_pavilion_building` is the **CUET Gymnasium**.
+- `14_building_interior_and_elevator` was skipped; `15_rooftop_panoramic_view` was used only to check the layout.
 
 ## How it was measured
 
@@ -56,9 +81,14 @@ Positions live in [`src/data/campusLayout.js`](../src/data/campusLayout.js). The
 - Trees fill areas traced from the images. Single trunks are not surveyed.
 - Grey buildings were seen only from above, so they are plain blocks.
 
+- North and east campus: Google and OpenStreetMap agree to about 2 m. Esri sits about 13 m too far north on the hill, so it was not used there.
+- The CUET campus-map page (https://cuet.ac.bd/about/campus-map) held no map when checked in December 2026.
+- The mural, booth, walkway, signs, hall walls, gates, material heaps and street furniture were placed by eye from the frames.
+- The hill is flat. Visit mode walks at a fixed eye height, so the stairs of the covered walkway are reduced to five low steps.
+
 ## Left out
 
-The west side of the Medical Centre and the straight sides of Administrative Building 2 are not in the frames, so they are plain. The canteen painting is a simplified redraw, and hand-written wall texts are not copied. No perimeter fence is modelled around the lawn because the frames show none.
+The west side of the Medical Centre and the straight sides of Administrative Building 2 are not in the frames, so they are plain. The canteen painting, calligraphy mural and Sufia Kamal mosaic are simplified redraws, and most hand-written wall texts are not copied. No perimeter fence is modelled around the lawn because the frames show none.
 
 These appear in folders 01–07, but no source shows where they are: the red-roofed kiosk and sculpture (01), the yellow building and billboard beyond the shops (02), and the small sheds past the post office (03), and the halls glimpsed between trees west of the court (07).
 

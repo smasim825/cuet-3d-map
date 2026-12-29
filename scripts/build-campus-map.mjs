@@ -3,8 +3,8 @@ import { writeFileSync } from 'node:fs';
 import * as L from '../src/data/campusLayout.js';
 import { footprint, ORIGIN } from '../src/data/geo.js';
 
-const [W, S, E, N] = [-180, -80, 375, 285];
-const K = 3; // pixels per metre
+const [W, S, E, N] = [-240, -80, 425, 712];
+const K = 2.6; // pixels per metre
 const PAD = { top: 64, right: 20, bottom: 150, left: 20 };
 const width = (E - W) * K + PAD.left + PAD.right;
 const height = (N - S) * K + PAD.top + PAD.bottom;
@@ -26,7 +26,7 @@ const where = ([e, n]) => `${Math.abs(e).toFixed(0)} m ${e < 0 ? 'W' : 'E'}, ${M
 const SURFACE = { asphalt: '#8b8f96', concrete: '#c3bdb0', brick: '#c98f79', pavers: '#dcb8ab', earth: '#cdb897', lawn: '#b5da94', court: '#d08a7c' };
 const I = L.incubator;
 
-for (const c of L.canopy) poly(c.outline, 'fill="#c3d9b4"');
+for (const c of [...L.canopy, ...L.northCanopy]) poly(c.outline, 'fill="#c3d9b4"');
 for (const w of L.water) poly(w.outline, 'fill="#9cc7de"', w.name);
 for (const g of I.gardens) poly(g.outline, 'fill="#d5e5c6"');
 for (const p of L.paving) poly(p.outline, `fill="${SURFACE[p.surface]}"`);
@@ -41,6 +41,7 @@ poly(I.landing, 'fill="#d2a595"');
 for (const p of I.planters) poly(p.outline, 'fill="#a9cc92" stroke="#a5553f"');
 poly(rect(I.steps.centre, I.steps.width, I.steps.depth, I.steps.yaw), 'fill="#eee7da" stroke="#8d8576"', 'Steps');
 
+const round = (b) => (b.round ? ring(b.round.centre, b.round.radius, 48) : null);
 const FILL = { true: '#d9d5cc', false: '#b8543c' };
 for (const b of [...I.wings, ...L.buildings]) {
   poly(footprint(b), `fill="${FILL[!!b.context]}" stroke="#40312b"`, `${b.name}: ${b.levels} storey(s), about ${b.height} m`);
@@ -52,6 +53,23 @@ poly(ring(I.pond.centre, I.pond.width / 2 / Math.cos(Math.PI / 8), 8, Math.PI / 
 poly(rect(I.gatehouse.centre, I.gatehouse.width, 5, I.gatehouse.yaw), 'fill="#fff" stroke="#138f95" stroke-width="2"', I.gatehouse.name);
 const { west, east, northEast, northWest } = I.fence;
 for (const f of [west, east, northEast, northWest]) line(f, 'stroke="#c2417a" stroke-width="2" stroke-dasharray="5 3"');
+
+// ---- north and east campus
+const block = (o, name, b, context) => poly(o, `fill="${FILL[!!context]}" stroke="#40312b"`, b.levels ? `${name}: ${b.levels} storey(s), about ${b.height} m` : name);
+for (const b of [...L.academicBuildings, ...L.halls]) {
+  for (const o of b.hall ? [b.hall, b.foyer, b.porch] : [round(b) ?? b.outline]) block(o, b.name, b);
+  if (b.court) poly(b.court, 'fill="#dfe8d2" stroke="#40312b"');
+}
+for (const b of L.northContext) block(round(b) ?? b.outline, b.name, b, true);
+for (const o of [L.tsc.west, L.tsc.east, ring(L.tsc.drum.centre, L.tsc.drum.radius, 48)]) block(o, L.tsc.name, L.tsc);
+block(L.cseTower.outline, L.cseTower.name, {});
+block(L.gymnasium.outline, L.gymnasium.name, {});
+for (const o of [L.constructionSite.frame, L.constructionSite.deck]) poly(o, 'fill="#c3bdb0" stroke="#40312b" stroke-dasharray="4 3"', L.constructionSite.name);
+line(L.coveredWalkway.path, `stroke="#fff" stroke-width="${L.coveredWalkway.width * K}"`);
+line(L.coveredWalkway.branch, `stroke="#fff" stroke-width="${L.coveredWalkway.branchWidth * K}"`);
+for (const h of [L.hallFrontage.sufiaKamal, L.hallFrontage.shamshenNahar]) for (const k of ['wall', 'wallEast', 'laneWall', 'guardhouse']) if (h[k]) line(h[k], 'stroke="#7d2f1c" stroke-width="2"');
+for (const w of L.playground.walls) line(w.path, 'stroke="#777" stroke-width="1.2"');
+for (const [e, n, w] of L.playground.goals) line([[e - w / 2, n], [e + w / 2, n]], 'stroke="#fff" stroke-width="3"');
 
 for (const h of L.hangout.huts) poly(h.outline, `fill="${FILL[!!h.context]}" stroke="#40312b"`, h.name);
 const M = L.medicalCentre;
@@ -105,7 +123,32 @@ call(40, 194, 'Central lawn', [-24, 198]);
 call(32, 228, 'Goal Chattar', [2, 208]);
 call(100, 224, 'Academic Road');
 call(118, 262, 'Administrative Building 2', [84, 262]);
-call(-57, 256, 'TSC Building');
+call(-116, 262, 'TSC Building', [-84, 256]);
+call(112, 208, 'Covered walkway', [102, 224]);
+call(142, 224, 'Lecture galleries');
+call(143, 268, 'Pre-Engineering Building');
+call(186, 219, 'Old Administration Building');
+call(213, 262, 'Library Annex');
+call(272, 264, 'Civil (Academic Building 1)');
+call(322, 218, 'Auditorium');
+call(358, 266, 'Academic Building 5');
+call(265, 305, 'Central Library');
+call(332, 336, 'Construction site', [332, 354]);
+call(258, 414, 'EEE and ME (Building 2)');
+call(186, 400, 'ME Workshop');
+call(346, 414, 'CSE tower', [322, 414]);
+call(78, 390, 'Curved building (under construction)');
+call(110, 520, 'Sufia Kamal Hall');
+call(174, 546, 'Shamshen Nahar Khan Hall');
+call(182, 602, 'Taposhi Rabeya Hall');
+call(104, 580, 'Hall under construction');
+call(112, 462, 'Sufia Kamal Hall Road');
+call(-58, 379, 'Muktijoddha Hall');
+call(-149, 387, 'Shahid Abu Sayed Hall');
+call(-132, 444, 'Gymnasium');
+call(-86, 540, 'Central Field');
+call(34, 414, 'Hotasha Chottor', [2, 424]);
+call(-114, 676, 'Dormitory tower');
 call(200, 146, 'IT Business Incubator tower', [199, 106]);
 call(122, 88, 'BDSET wing (6 storeys)', [152, 80]);
 call(120, 126, 'West gallery blocks', [157, 110]);
@@ -122,17 +165,17 @@ call(245, -40, 'Imam Gazzali University College');
 const ly = height - 72;
 out.push(`<g transform="translate(${width - 60} 118)"><path d="M0 -34 L11 8 L0 0 L-11 8 Z" fill="#222"/><text x="0" y="-40" class="h" text-anchor="middle">N</text></g>`);
 out.push(`<g transform="translate(30 ${ly})"><path d="M0 0 h${50 * K}" stroke="#222" stroke-width="4"/><text x="0" y="-9" class="l">0</text><text x="${50 * K}" y="-9" class="l" text-anchor="end">50 m</text></g>`);
-[['#b8543c', 'Building seen in tour folders 01–07'], ['#d9d5cc', 'Neighbour known only from above'], ['#8b8f96', 'Asphalt'], ['#c3bdb0', 'Concrete'], ['#c98f79', 'Brick'], ['#c3d9b4', 'Tree cover']].forEach(([c, s], i) => {
+[['#b8543c', 'Building modelled from the frames or satellite'], ['#d9d5cc', 'Neighbour known only from above'], ['#8b8f96', 'Asphalt'], ['#c3bdb0', 'Concrete'], ['#c98f79', 'Brick'], ['#c3d9b4', 'Tree cover']].forEach(([c, s], i) => {
   const [x, y] = [230 + (i % 3) * 330, ly - 14 + Math.floor(i / 3) * 24];
   out.push(`<rect x="${x}" y="${y}" width="18" height="13" fill="${c}" stroke="#555" stroke-width=".6"/><text x="${x + 26}" y="${y + 11}" class="l">${s}</text>`);
 });
 out.push(`<text x="30" y="${height - 14}" class="t">Origin ${ORIGIN.lat}° N, ${ORIGIN.lon}° E. Grid in metres east and north of the gate. Contains OpenStreetMap data © OpenStreetMap contributors (ODbL).</text>`);
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" font-family="Helvetica, Arial, sans-serif">
-<title>CUET campus: Main Gate, IT Business Incubator and Goal Chattar</title>
-<style>.l{font-size:14px;fill:#1b1b1b;paint-order:stroke;stroke:#fff;stroke-width:3.5px;stroke-linejoin:round}.t{font-size:12px;fill:#444}.h{font-size:22px;font-weight:700;fill:#1b1b1b}</style>
+<title>CUET campus: Main Gate to Central Field</title>
+<style>.l{font-size:12px;fill:#1b1b1b;paint-order:stroke;stroke:#fff;stroke-width:3.5px;stroke-linejoin:round}.t{font-size:12px;fill:#444}.h{font-size:22px;font-weight:700;fill:#1b1b1b}</style>
 <rect width="100%" height="100%" fill="#fff"/>
-<text x="20" y="38" class="h">CUET campus: Main Gate, IT Business Incubator and Goal Chattar</text>
+<text x="20" y="38" class="h">CUET campus: Main Gate to Central Field</text>
 <clipPath id="c"><rect x="${PAD.left}" y="${PAD.top}" width="${(E - W) * K}" height="${(N - S) * K}"/></clipPath>
 <rect x="${PAD.left}" y="${PAD.top}" width="${(E - W) * K}" height="${(N - S) * K}" fill="#edf2e4"/>
 <g>
@@ -145,4 +188,4 @@ writeFileSync(new URL('../docs/campus-map.svg', import.meta.url), svg);
 console.log('place'.padEnd(46), 'from gate');
 const mid = (p) => p.reduce((s, q) => [s[0] + q[0] / p.length, s[1] + q[1] / p.length], [0, 0]);
 for (const b of [I.tower, I.pond, I.gatehouse]) console.log(b.name.padEnd(46), where(b.centre));
-for (const b of [...I.wings, ...L.buildings, M, ...L.hangout.huts, L.adminBuilding]) console.log(b.name.padEnd(46), where(mid(footprint(b))));
+for (const b of [...I.wings, ...L.buildings, M, ...L.hangout.huts, L.adminBuilding, ...L.halls, L.gymnasium, L.cseTower, ...L.academicBuildings.filter((x) => x.outline), ...L.northContext.filter((x) => x.outline)]) console.log(b.name.padEnd(46), where(mid(footprint(b))));

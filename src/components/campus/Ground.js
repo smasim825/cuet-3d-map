@@ -11,7 +11,7 @@ const LEVEL = { earth: 0.02, lawn: 0.04, court: 0.06, pavers: 0.03, concrete: 0.
 /** Roads, paved areas, lawns and water. */
 export function createGround(materials) {
   const p = new Part('ground', materials);
-  for (const a of paving) p.add(MATERIAL[a.surface], flat(a.outline, LEVEL[a.surface]));
+  for (const a of paving) p.add(MATERIAL[a.surface], flat(a.outline, LEVEL[a.surface] + (a.lift ?? 0)));
   for (const r of roads) p.add(MATERIAL[r.surface], ribbon(smooth(r.path, 6), LEVEL[r.surface]));
   for (const g of incubator.gardens) p.add('grass', flat(g.outline, 0.04));
   for (const w of water) p.add('lake', flat(w.outline, 0.03));

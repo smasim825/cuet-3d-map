@@ -172,6 +172,21 @@ export function campusMaterials() {
     frond: std(0x4c8c34, 0.68, { side: THREE.DoubleSide }),
     lampGlass: std(0xf4efdc, 0.25, { emissive: 0xfff0c8, emissiveIntensity: 1.55 }),
     yellowBin: std(0xf2bd14, 0.45),
+    // north and east campus
+    cream: paintedWall(0xe6dcbc, 0.3, 60, 0.07),
+    paleBlue: paintedWall(0xd3dde2, 0.28, 62, 0.05),
+    frameGrey: paintedWall(0xa9b2bb, 0.3, 64, 0.06),
+    plinthDark: paintedWall(0x4a5159, 0.34, 66, 0.07),
+    rawConcrete: paintedWall(0x9c978c, 0.5, 68, 0.1),
+    roseBrick: pbr(pbrBrickwork({ base: [196, 128, 106], spread: 22, mortar: '#b59385', cols: 4, rows: 8, wMetres: 0.96, hMetres: 0.6, seed: 29 }), 0.85),
+    hallBrick: pbr(pbrBrickwork({ base: [184, 84, 62], spread: 12, mortar: '#a8664f', cols: 4, rows: 8, wMetres: 0.96, hMetres: 0.6, seed: 37 }), 0.6),
+    paintedBrick: pbr(pbrBrickwork({ base: [150, 40, 46], spread: 10, mortar: '#d8c4c0', cols: 4, rows: 8, wMetres: 1.2, hMetres: 0.75, seed: 39 }), 0.6),
+    rebar: std(0x6b3f2c, 0.9),
+    gravel: pbr(pbrOrganicSurface({ base: [150, 145, 136], alt: [112, 108, 100], accent: [184, 179, 168], w: 256, metres: 1.4, freq: 12, microStrength: 0.4, normalStrength: 2.4, minR: 0.84, maxR: 1.0, seed: 139 }), 0.9),
+    brickChips: pbr(pbrOrganicSurface({ base: [166, 74, 48], alt: [132, 56, 38], accent: [192, 98, 66], w: 256, metres: 1.6, freq: 11, microStrength: 0.4, normalStrength: 2.2, minR: 0.88, maxR: 1.0, seed: 141 }), 0.85),
+    bamboo: pbr(pbrWoodBark({ base: [178, 156, 116], dark: [120, 100, 70], wMetres: 0.6, hMetres: 2.0, seed: 57 }), 0.6),
+    greenBin: std(0x0f9a86, 0.45),
+    darkRoof: roofMat(0x5b6472, 0.44, 70),
   };
   return shared;
 }
