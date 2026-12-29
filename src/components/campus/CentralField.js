@@ -144,7 +144,7 @@ function createLamps(materials) {
   const post = [[0.1, 0.12, 0, 0.5], [0.05, 0.06, 0.5, 3.0], [0.12, 0.05, 3.0, 3.1], [0.03, 0.17, 3.48, 3.66]];
   const p = new Part('lamp', materials);
   for (const [top, bottom, y0, y1] of post) p.add('darkMetal', new THREE.CylinderGeometry(top, bottom, y1 - y0, 8).translate(0, (y0 + y1) / 2, 0));
-  p.add('paleRender', new THREE.CylinderGeometry(0.14, 0.1, 0.38, 6).translate(0, 3.29, 0));
+  p.add('lampGlass', new THREE.CylinderGeometry(0.14, 0.1, 0.38, 6).translate(0, 3.29, 0));
   const g = new THREE.Group();
   g.name = 'lampPosts';
   const spots = site.lamps.at.map(([e, n]) => move(e, 0, -n));

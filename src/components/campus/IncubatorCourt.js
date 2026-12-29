@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { incubator, street } from '../../data/campusLayout.js';
 import { Part, box, outline, rod, slab } from '../gateGeometry.js';
-import { flat, grow, instances, leafTexture, move, place, plan, ringSlab, rng, run, sign, walk } from './kit.js';
+import { createFoliageMaterial, flat, grow, instances, move, place, plan, ringSlab, rng, run, sign, walk } from './kit.js';
 
 // ---------------------------------------------------------------- octagonal pond
 
@@ -144,7 +144,7 @@ function createPlanters(materials) {
     }
   }
   const g = p.build();
-  g.add(instances('shrubs', new THREE.IcosahedronGeometry(1, 2), new THREE.MeshStandardMaterial({ map: leafTexture(), color: 0x7fae52, roughness: 1 }), bushes));
+  g.add(instances('shrubs', new THREE.IcosahedronGeometry(1, 2), createFoliageMaterial({ color: 0x7fae52 }), bushes));
   return g;
 }
 

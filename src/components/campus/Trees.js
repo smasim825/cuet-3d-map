@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { adminBuilding, buildings, canopy, hangout, incubator, largeTrees, medicalCentre, paving, roads, rowTrees, water } from '../../data/campusLayout.js';
 import { distanceToPath, footprint, inside } from '../../data/geo.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { instances, leafTexture, rng } from './kit.js';
+import { createFoliageMaterial, instances, rng } from './kit.js';
 
 const solids = [...buildings, ...incubator.wings, medicalCentre, adminBuilding, ...hangout.huts].map(footprint);
 const open = [...paving, ...water, ...incubator.planters, medicalCentre.terrace, medicalCentre.ditch, medicalCentre.porch].map((a) => a.outline);
@@ -109,7 +109,7 @@ export function createTrees(materials) {
 
   const g = new THREE.Group();
   g.name = 'trees';
-  const leaves = instances('crowns', crownGeometry(), new THREE.MeshStandardMaterial({ map: leafTexture(), roughness: 1 }), crowns);
+  const leaves = instances('crowns', crownGeometry(), createFoliageMaterial(), crowns);
   tints.forEach((c, i) => leaves.setColorAt(i, c));
   g.add(instances('trunks', new THREE.CylinderGeometry(0.16, 0.26, 1, 7), materials.timber, trunks), leaves);
   return g;

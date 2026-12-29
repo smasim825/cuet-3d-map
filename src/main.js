@@ -1,19 +1,28 @@
 import './style.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { createColorGradingPass } from './components/postGrading.js';
 import { createCuetMainGate } from './components/CuetMainGate.js';
 import { createGateSurroundings } from './components/GateSurroundings.js';
 import { createCampus } from './components/campus/index.js';
+import { createSkyDome, createAtmosphericScatterPass } from './components/atmosphere.js';
 import { createFppVisitMode } from './components/FppVisitMode.js';
-import { campusMaterials } from './components/campus/kit.js';
+import { campusMaterials, setFoliageSunDirection } from './components/campus/kit.js';
 import { mainGate as gateLayout } from './data/campusLayout.js';
 import { toScene, yaw } from './data/geo.js';
 
 const container = document.getElementById('app');
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xbfd9ee);
-scene.fog = new THREE.Fog(0xbfd9ee, 160, 760);
+const FOG_COLOR = 0xe4c7a4;
+const BASE_FOG_DENSITY = 0.00105;
+scene.background = new THREE.Color(FOG_COLOR);
+scene.fog = new THREE.FogExp2(FOG_COLOR, BASE_FOG_DENSITY);
 
 const camera = new THREE.PerspectiveCamera(
   50,
@@ -28,7 +37,8 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false; // the scene is static; see followShadow()
-renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.04;
 container.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -51,19 +61,45 @@ const view = VIEWS[params.get('view')] ?? VIEWS.gate;
 camera.position.set(...view.from);
 controls.target.set(...view.to);
 
-// Sky-coloured environment: soft fill light, and something for metal to reflect.
+// Low-angle golden-hour sunlight (~17 deg elevation) casting long architectural shadows
+const SUN = new THREE.Vector3(-36, 13.5, 28);
+const sunDir = SUN.clone().normalize();
+setFoliageSunDirection(sunDir);
+const skyDome = createSkyDome(sunDir, FOG_COLOR);
+scene.add(skyDome);
+
+// Golden-hour reflection environment matching the sky dome with warm ground bounce.
 function createSkyEnvironment() {
+  const W = 1024;
+  const H = 512;
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 512;
+  c.width = W;
+  c.height = H;
   const g = c.getContext('2d');
-  const grad = g.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, '#b4cbe2');
-  grad.addColorStop(0.47, '#f2f5f7');
-  grad.addColorStop(0.52, '#8f8b80');
-  grad.addColorStop(1, '#8c867b');
+  const grad = g.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#38639c');
+  grad.addColorStop(0.24, '#6d99cc');
+  grad.addColorStop(0.41, '#dda992');
+  grad.addColorStop(0.5, '#e4c7a4');
+  grad.addColorStop(0.56, '#6b6452');
+  grad.addColorStop(1, '#544d42');
   g.fillStyle = grad;
-  g.fillRect(0, 0, 1024, 512);
+  g.fillRect(0, 0, W, H);
+
+  // Warm low-angle solar highlight matching SUN direction
+  const sx = (Math.atan2(sunDir.z, sunDir.x) / (Math.PI * 2) + 0.5) * W;
+  const sy = (0.5 - Math.asin(sunDir.y) / Math.PI) * H;
+  for (const ox of [-W, 0, W]) {
+    const cx = sx + ox;
+    const glow = g.createRadialGradient(cx, sy, 2, cx, sy, 150);
+    glow.addColorStop(0, 'rgba(255, 238, 198, 0.96)');
+    glow.addColorStop(0.2, 'rgba(255, 222, 168, 0.52)');
+    glow.addColorStop(0.55, 'rgba(255, 206, 148, 0.16)');
+    glow.addColorStop(1, 'rgba(255, 206, 148, 0)');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, W, H);
+  }
+
   const sky = new THREE.CanvasTexture(c);
   sky.mapping = THREE.EquirectangularReflectionMapping;
   sky.colorSpace = THREE.SRGBColorSpace;
@@ -74,14 +110,66 @@ function createSkyEnvironment() {
   return env;
 }
 scene.environment = createSkyEnvironment();
-scene.environmentIntensity = 0.8;
+scene.environmentIntensity = 0.78;
 
-const SUN = new THREE.Vector3(-14, 24, 22);
-const sunLight = new THREE.DirectionalLight(0xfff1dc, 2.1);
+// Balanced golden-hour 3-point lighting: warm low sun + cool pastel sky fill keeps greens natural
+const sunLight = new THREE.DirectionalLight(0xffcf94, 2.85);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(4096, 4096);
-sunLight.shadow.bias = -0.0004;
-scene.add(sunLight, sunLight.target);
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.bias = -0.00025;
+
+const hemiLight = new THREE.HemisphereLight(0xa4c4e8, 0x826d54, 0.85);
+
+const fillLight = new THREE.DirectionalLight(0x9cbce2, 0.42);
+fillLight.position.set(36, 16, -28);
+
+scene.add(sunLight, sunLight.target, hemiLight, fillLight);
+
+// Efficient screen-space ambient occlusion via EffectComposer + GTAOPass
+const renderTarget = new THREE.WebGLRenderTarget(
+  window.innerWidth,
+  window.innerHeight,
+  { type: THREE.HalfFloatType, samples: 4 }
+);
+const composer = new EffectComposer(renderer, renderTarget);
+composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+composer.setSize(window.innerWidth, window.innerHeight);
+
+const renderPass = new RenderPass(scene, camera);
+const gtaoPass = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
+gtaoPass.output = GTAOPass.OUTPUT.Default;
+gtaoPass.blendIntensity = 0.54;
+gtaoPass.updateGtaoMaterial({
+  radius: 2.0,
+  distanceExponent: 1.45,
+  thickness: 1.6,
+  scale: 1.0,
+  samples: 12,
+  distanceFallOff: 0.9,
+});
+gtaoPass.updatePdMaterial({
+  lumaPhi: 10,
+  depthPhi: 2,
+  normalPhi: 3,
+  radius: 6,
+  samples: 8,
+});
+const atmosphericPass = createAtmosphericScatterPass(camera, sunDir, gtaoPass.depthTexture);
+// Selective HDR bloom: high threshold (> 1.0) isolates emissive lanterns & sun core only
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.24,
+  0.45,
+  1.08
+);
+const outputPass = new OutputPass();
+const colorGradingPass = createColorGradingPass();
+composer.addPass(renderPass);
+composer.addPass(gtaoPass);
+composer.addPass(atmosphericPass);
+composer.addPass(bloomPass);
+composer.addPass(outputPass);
+composer.addPass(colorGradingPass);
 
 const fpp = createFppVisitMode({
   camera,
@@ -106,16 +194,16 @@ const shadowAt = new THREE.Vector3(Infinity, 0, 0);
 function followShadow() {
   const target = fpp.isActive() ? fpp.getShadowTarget() : controls.target;
   const reach = camera.position.distanceTo(target);
-  const size = [35, 70, 140, 280].find((s) => reach < s * 0.9) ?? 280;
+  const size = [32, 68, 135, 265].find((s) => reach < s * 0.9) ?? 265;
   if (size === shadowSize && shadowAt.distanceTo(target) < size * 0.15) return;
   shadowSize = size;
   shadowAt.copy(target);
   const cam = sunLight.shadow.camera;
-  Object.assign(cam, { left: -size, right: size, top: size, bottom: -size, near: 1, far: size * 2 + 260 });
+  Object.assign(cam, { left: -size, right: size, top: size, bottom: -size, near: 1, far: size * 2 + 340 });
   cam.updateProjectionMatrix();
-  sunLight.shadow.normalBias = size * 0.0012;
+  sunLight.shadow.normalBias = size * 0.0013;
   sunLight.target.position.copy(target).setY(0);
-  sunLight.position.copy(SUN).setLength(size + 130).add(sunLight.target.position);
+  sunLight.position.copy(SUN).setLength(size + 180).add(sunLight.target.position);
   renderer.shadowMap.needsUpdate = true;
 }
 
@@ -126,6 +214,14 @@ const ground = new THREE.Mesh(
 // the shared texture repeats every few metres; the plane's own UVs run 0-1
 ground.material.map = ground.material.map.clone();
 ground.material.map.repeat.multiplyScalar(2400);
+if (ground.material.normalMap) {
+  ground.material.normalMap = ground.material.normalMap.clone();
+  ground.material.normalMap.repeat.multiplyScalar(2400);
+}
+if (ground.material.roughnessMap) {
+  ground.material.roughnessMap = ground.material.roughnessMap.clone();
+  ground.material.roughnessMap.repeat.multiplyScalar(2400);
+}
 ground.position.y = -0.03;
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
@@ -166,6 +262,10 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  gtaoPass.setSize(window.innerWidth, window.innerHeight);
+  bloomPass.setSize(window.innerWidth, window.innerHeight);
+  atmosphericPass.uniforms.tDepth.value = gtaoPass.depthTexture;
 });
 
 const clock = new THREE.Clock();
@@ -188,9 +288,35 @@ function animate() {
     camera.near = near;
     camera.updateProjectionMatrix();
   }
-  renderer.render(scene, camera);
+  // Keep sky dome centered on camera and soften fog at high Map View altitudes
+  skyDome.position.copy(camera.position);
+  const altFactor = THREE.MathUtils.clamp((camera.position.y - 60) / 300, 0, 1);
+  scene.fog.density = THREE.MathUtils.lerp(BASE_FOG_DENSITY, 0.00038, altFactor);
+  // Attenuate AO at high bird's-eye altitudes so Map View stays crisp and bright
+  gtaoPass.blendIntensity = 0.54 * THREE.MathUtils.clamp(1 - (camera.position.y - 80) / 220, 0.18, 1);
+  atmosphericPass.update(camera);
+  composer.render();
 }
 
 animate();
 
-if (import.meta.env.DEV) window.__campus = { THREE, scene, camera, controls, renderer, mainGate, followShadow };
+if (import.meta.env.DEV) {
+  window.__campus = {
+    THREE,
+    scene,
+    camera,
+    controls,
+    renderer,
+    composer,
+    gtaoPass,
+    atmosphericPass,
+    bloomPass,
+    colorGradingPass,
+    skyDome,
+    sunLight,
+    hemiLight,
+    fillLight,
+    mainGate,
+    followShadow,
+  };
+}
