@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { boundary, incubator, paving, roads, water } from '../../data/campusLayout.js';
-import { smooth } from '../../data/geo.js';
+import { distanceToPath, smooth } from '../../data/geo.js';
 import { Part, box } from '../gateGeometry.js';
 import { flat, ribbon, run, walk } from './kit.js';
 
-const MATERIAL = { asphalt: 'asphalt', concrete: 'concrete', brick: 'brickRoad', pavers: 'pavers' };
+const MATERIAL = { asphalt: 'asphalt', concrete: 'concrete', brick: 'brickRoad', pavers: 'pavers', earth: 'earth', lawn: 'lawn', court: 'court' };
 // Overlapping surfaces sit a few centimetres apart so they never flicker.
-const LEVEL = { pavers: 0.03, concrete: 0.05, brick: 0.07, asphalt: 0.09 };
+const LEVEL = { earth: 0.02, lawn: 0.04, court: 0.06, pavers: 0.03, concrete: 0.05, brick: 0.07, asphalt: 0.09 };
 
 /** Roads, paved areas, lawns and water. */
 export function createGround(materials) {
@@ -22,7 +22,7 @@ export function createGround(materials) {
 
   // kerbs along the main road, painted red near the gate as in the photographs
   for (const id of ['mainRoadNorthbound', 'mainRoadSouthbound']) {
-    const path = smooth(roads.find((r) => r.id === id).path.filter(([, n]) => n >= 8), 6);
+    const path = smooth(roads.find((r) => r.id === id).path.filter(([, n]) => n >= 8 && n <= 186), 6);
     for (const side of [-1, 1]) {
       // the southbound kerb opens where PME Road joins
       const edge = path.map(([e, n, w]) => [e + (side * w) / 2, n]);
@@ -30,7 +30,20 @@ export function createGround(materials) {
         const n = edge[i][1];
         if (id === 'mainRoadSouthbound' && side === 1 && n < 19) continue;
         if (id === 'mainRoadNorthbound' && side === -1 && ((n > 58 && n < 67) || (n > 107 && n < 117))) continue;
-        p.add(n < 40 ? 'redPaint' : 'greyRender', ...run([edge[i], edge[i + 1]], 0, 0.22, -0.1, 0.1));
+        p.add(n < 40 || n > 150 ? 'redPaint' : 'greyRender', ...run([edge[i], edge[i + 1]], 0, 0.22, -0.1, 0.1));
+      }
+    }
+  }
+  // pale edge blocks along the brick footpaths, open where a road crosses
+  for (const id of ['mainFootpath', 'eastFootpath']) {
+    const path = smooth(roads.find((r) => r.id === id).path, 6);
+    const crossing = (q) => q[1] < 66 || roads.some((r) => r.surface !== 'brick' && distanceToPath(q, r.path) < r.path[0][2] / 2);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < path.length - 1; i++) {
+        const [a, b] = [path[i], path[i + 1]];
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const off = (q) => [q[0] + (side * (b[1] - a[1]) * 0.98) / l, q[1] - (side * (b[0] - a[0]) * 0.98) / l];
+        if (!crossing(a) && !crossing(b)) p.add('edgeBlock', ...run([off(a), off(b)], 0, 0.11, -0.11, 0.11));
       }
     }
   }

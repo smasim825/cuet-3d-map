@@ -34,6 +34,20 @@ const FACES = {
     }
   },
 
+  // curved front: white ribs, long window strips on one half, brick on the other,
+  // set-back ground floor
+  drum(put, { legs, length, storey, floors, height }) {
+    for (const l of legs) {
+      const mid = l.from + l.length / 2;
+      const half = l.length / 2 + 0.05;
+      put(mid, 'recess', box(-half, half, 0, storey - 0.3, 0, 0.03));
+      if (mid > length * 0.55) continue;
+      for (let f = 1; f < floors; f++) put(mid, 'tealGlass', box(-half, half, f * storey + 1.5, f * storey + 2.9, 0, 0.06));
+    }
+    const ribs = Math.round(length / 5);
+    for (let i = 0; i <= ribs; i++) put(Math.min(length - 0.01, (i / ribs) * length), 'white', box(-0.22, 0.22, 0, height, 0, 0.3));
+  },
+
   // blank brick end wall framed in white
   panel(put, { length, height }) {
     for (const x of [0.25, length - 0.25]) put(x, 'white', box(-0.25, 0.25, 0, height, 0, 0.14));

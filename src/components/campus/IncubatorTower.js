@@ -87,8 +87,93 @@ function createTower(materials) {
     instances('mullions', new THREE.BoxGeometry(0.06, 1, 0.05), materials.darkMetal, mullion),
     instances('podiumColumns', new THREE.BoxGeometry(0.55, 7.4, 0.55), materials.white, upright),
     instances('railingPosts', new THREE.BoxGeometry(0.05, 1.05, 0.05), materials.steel, posts),
+    createRearCore(materials),
   );
   return place(g, T.centre);
+}
+
+/**
+ * 10-storey red-brick & white-grid elevator/service core attached to the
+ * north-northwest (-z) backside of the egg tower, plus the small rear blue-roofed shed.
+ */
+function createRearCore(materials) {
+  const core = new THREE.Group();
+  core.name = 'incubatorRearCore';
+  // Align opposite the portico (portico sits at yaw = 3.5 deg south of tower)
+  core.rotation.y = (3.5 * Math.PI) / 180;
+
+  const p = new Part('rearCoreBody', materials);
+  const L = PLAZA.level;
+  const topY = 36.2;
+  const floors = 10;
+  const fh = (topY - L) / floors;
+
+  // Curved red-brick rear core footprint (projects out to z = -15.8 behind the egg)
+  const corePts = [
+    [-6.2, -9.2],
+    [-6.2, -14.8],
+    [-2.5, -15.8],
+    [1.8, -15.6],
+    [5.2, -13.6],
+    [6.6, -10.2],
+    [5.8, -7.8],
+  ].map(([x, z]) => new THREE.Vector2(x, z));
+  p.add('redBrick', slab(corePts, L, topY));
+
+  // White structural frame: horizontal floor bands & vertical columns around the rear & curved sides
+  for (let f = 0; f <= floors; f++) {
+    const y = L + f * fh;
+    const bandPts = corePts.map((v) => new THREE.Vector2(v.x * 1.02, v.y - 0.12));
+    p.add('white', slab(bandPts, y - 0.14, y + 0.14));
+  }
+
+  const colSpots = [
+    [-6.2, -10.5], [-6.2, -12.6], [-6.2, -14.8],
+    [-4.3, -15.3], [-2.5, -15.8], [-0.4, -15.7],
+    [1.8, -15.6], [3.6, -14.6], [5.2, -13.6], [6.1, -11.8],
+  ];
+  for (const [cx, cz] of colSpots) {
+    p.add('white', box(cx - 0.22, cx + 0.22, L, topY + 0.2, cz - 0.22, cz + 0.22));
+  }
+
+  // Recessed windows & white sunshades on the curved east-rear bays and flat west-rear flank
+  for (let f = 1; f < floors; f++) {
+    const wy0 = L + f * fh + 0.55;
+    const wy1 = wy0 + 1.35;
+    // West flank windows
+    for (const wz of [-11.5, -13.7]) {
+      p.add('darkGlass', box(-6.32, -6.18, wy0, wy1, wz - 0.7, wz + 0.7));
+      p.add('white', box(-6.48, -6.18, wy1, wy1 + 0.12, wz - 0.8, wz + 0.8));
+    }
+    // Rear & curved side bay windows
+    for (const [wx, wz] of [[-1.4, -15.85], [0.7, -15.75], [2.7, -15.15], [4.4, -14.15]]) {
+      p.add('darkGlass', box(wx - 0.65, wx + 0.65, wy0, wy1, wz - 0.18, wz + 0.18));
+      p.add('white', box(wx - 0.75, wx + 0.75, wy1, wy1 + 0.12, wz - 0.35, wz + 0.05));
+    }
+  }
+
+  // Pink-striped terrace cap at topY & curved-edge concrete elevator penthouse centered on the rear core
+  p.add('plaza', slab(corePts, topY, topY + 0.18));
+  const pentPts = [
+    [-4.3, -10.2],
+    [-4.3, -15.1],
+    [-2.3, -15.7],
+    [1.3, -15.5],
+    [1.3, -10.2],
+  ].map(([x, z]) => new THREE.Vector2(x, z));
+  p.add('greyRender', slab(pentPts, topY + 0.18, topY + 3.2));
+  const pentCap = pentPts.map((v) => new THREE.Vector2(v.x * 1.03, v.y - 0.12));
+  p.add('white', slab(pentCap, topY + 3.15, topY + 3.45));
+  // Doorway recess on the right side of the penthouse opening onto the terrace
+  p.add('darkGlass', box(1.26, 1.38, topY + 0.2, topY + 2.2, -13.1, -11.9));
+
+  // Small blue-roofed utility shed & concrete pad behind the core on the ground
+  p.add('white', box(-4.5, 0.5, 0, 2.7, -23.5, -19.8));
+  p.add('blueTin', box(-4.8, 0.8, 2.7, 3.1, -23.8, -19.5));
+  p.add('concrete', box(2.5, 6.8, 0, 0.08, -24.5, -20.5));
+
+  core.add(p.build());
+  return core;
 }
 
 /** Entrance canopy: white panelled nose, blue sheet roof and sides, thin columns. */

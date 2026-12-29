@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createCuetMainGate } from './components/CuetMainGate.js';
 import { createGateSurroundings } from './components/GateSurroundings.js';
 import { createCampus } from './components/campus/index.js';
+import { createFppVisitMode } from './components/FppVisitMode.js';
 import { campusMaterials } from './components/campus/kit.js';
 import { mainGate as gateLayout } from './data/campusLayout.js';
 import { toScene, yaw } from './data/geo.js';
@@ -35,11 +36,15 @@ controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.65; // may look up from the ground; animate() keeps it above ground
 controls.maxDistance = 600;
 
-// Opening view: ?view=gate (default), incubator or map.
+// Opening view: ?view= one of these keys; the default is gate.
 const VIEWS = {
   gate: { from: [2, 3.2, 29], to: [2, 4, 4] },
   incubator: { from: [190, 3.2, -31], to: [197, 14, -90] },
-  map: { from: [95, 330, 60], to: [95, 0, -45] },
+  medical: { from: [-4.5, 1.8, -96], to: [-22, 5, -78] },
+  hangout: { from: [-13.6, 1.8, -164.5], to: [-26, 1.8, -157] },
+  field: { from: [-18.4, 1.8, -190], to: [-40, 2.2, -198] },
+  chattar: { from: [5.4, 1.8, -190.5], to: [-3, 3.4, -208] },
+  map: { from: [95, 400, -60], to: [95, 0, -97] },
 };
 const params = new URLSearchParams(location.search);
 const view = VIEWS[params.get('view')] ?? VIEWS.gate;
@@ -78,20 +83,38 @@ sunLight.shadow.mapSize.set(4096, 4096);
 sunLight.shadow.bias = -0.0004;
 scene.add(sunLight, sunLight.target);
 
+const fpp = createFppVisitMode({
+  camera,
+  controls,
+  domElement: renderer.domElement,
+  views: VIEWS,
+});
+
+// Buttons for the newer places, in the same bar as the visit mode's own.
+const navBar = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Map View')?.parentElement;
+for (const [label, key] of [['Medical Centre', 'medical'], ['Canteen Garden', 'hangout'], ['Central Field', 'field'], ['Goal Chattar', 'chattar']]) {
+  if (!navBar) break;
+  const b = navBar.lastElementChild.cloneNode();
+  b.textContent = label;
+  b.addEventListener('click', () => fpp.teleportTo(key));
+  navBar.insertBefore(b, navBar.lastElementChild);
+}
+
 // The shadow map covers the area being looked at: tight close up, wide from afar.
 let shadowSize = 0;
 const shadowAt = new THREE.Vector3(Infinity, 0, 0);
 function followShadow() {
-  const reach = camera.position.distanceTo(controls.target);
+  const target = fpp.isActive() ? fpp.getShadowTarget() : controls.target;
+  const reach = camera.position.distanceTo(target);
   const size = [35, 70, 140, 280].find((s) => reach < s * 0.9) ?? 280;
-  if (size === shadowSize && shadowAt.distanceTo(controls.target) < size * 0.15) return;
+  if (size === shadowSize && shadowAt.distanceTo(target) < size * 0.15) return;
   shadowSize = size;
-  shadowAt.copy(controls.target);
+  shadowAt.copy(target);
   const cam = sunLight.shadow.camera;
   Object.assign(cam, { left: -size, right: size, top: size, bottom: -size, near: 1, far: size * 2 + 260 });
   cam.updateProjectionMatrix();
   sunLight.shadow.normalBias = size * 0.0012;
-  sunLight.target.position.copy(controls.target).setY(0);
+  sunLight.target.position.copy(target).setY(0);
   sunLight.position.copy(SUN).setLength(size + 130).add(sunLight.target.position);
   renderer.shadowMap.needsUpdate = true;
 }
@@ -145,12 +168,18 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
-  controls.update();
-  if (camera.position.y < 0.6) {
-    camera.position.y = 0.6;
-    camera.lookAt(controls.target);
+  const dt = clock.getDelta();
+  if (fpp.isActive()) {
+    fpp.update(dt);
+  } else {
+    controls.update();
+    if (camera.position.y < 0.6) {
+      camera.position.y = 0.6;
+      camera.lookAt(controls.target);
+    }
   }
   followShadow();
   // From high up a far near-plane keeps the thin ground layers from flickering.
