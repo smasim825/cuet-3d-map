@@ -2,33 +2,49 @@ import './style.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createCuetMainGate } from './components/CuetMainGate.js';
+import { createGateSurroundings } from './components/GateSurroundings.js';
+import { createCampus } from './components/campus/index.js';
+import { campusMaterials } from './components/campus/kit.js';
+import { mainGate as gateLayout } from './data/campusLayout.js';
+import { toScene, yaw } from './data/geo.js';
 
 const container = document.getElementById('app');
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xbfd9ee);
-scene.fog = new THREE.Fog(0xbfd9ee, 70, 220);
+scene.fog = new THREE.Fog(0xbfd9ee, 160, 760);
 
 const camera = new THREE.PerspectiveCamera(
   50,
   window.innerWidth / window.innerHeight,
-  0.1,
-  500
+  0.3,
+  1500
 );
-camera.position.set(2, 2.8, 21.5);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false; // the scene is static; see followShadow()
 renderer.toneMapping = THREE.NeutralToneMapping;
 container.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.maxPolarAngle = Math.PI / 2 - 0.02;
-controls.target.set(2.4, 3, 0);
+controls.maxPolarAngle = Math.PI * 0.65; // may look up from the ground; animate() keeps it above ground
+controls.maxDistance = 600;
+
+// Opening view: ?view=gate (default), incubator or map.
+const VIEWS = {
+  gate: { from: [2, 3.2, 29], to: [2, 4, 4] },
+  incubator: { from: [190, 3.2, -31], to: [197, 14, -90] },
+  map: { from: [95, 330, 60], to: [95, 0, -45] },
+};
+const params = new URLSearchParams(location.search);
+const view = VIEWS[params.get('view')] ?? VIEWS.gate;
+camera.position.set(...view.from);
+controls.target.set(...view.to);
 
 // Sky-coloured environment: soft fill light, and something for metal to reflect.
 function createSkyEnvironment() {
@@ -55,45 +71,73 @@ function createSkyEnvironment() {
 scene.environment = createSkyEnvironment();
 scene.environmentIntensity = 0.8;
 
+const SUN = new THREE.Vector3(-14, 24, 22);
 const sunLight = new THREE.DirectionalLight(0xfff1dc, 2.1);
-sunLight.position.set(-14, 24, 22);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
-Object.assign(sunLight.shadow.camera, { left: -26, right: 26, top: 14, bottom: -14, near: 1, far: 70 });
+sunLight.shadow.mapSize.set(4096, 4096);
 sunLight.shadow.bias = -0.0004;
-sunLight.shadow.normalBias = 0.03;
-scene.add(sunLight);
+scene.add(sunLight, sunLight.target);
+
+// The shadow map covers the area being looked at: tight close up, wide from afar.
+let shadowSize = 0;
+const shadowAt = new THREE.Vector3(Infinity, 0, 0);
+function followShadow() {
+  const reach = camera.position.distanceTo(controls.target);
+  const size = [35, 70, 140, 280].find((s) => reach < s * 0.9) ?? 280;
+  if (size === shadowSize && shadowAt.distanceTo(controls.target) < size * 0.15) return;
+  shadowSize = size;
+  shadowAt.copy(controls.target);
+  const cam = sunLight.shadow.camera;
+  Object.assign(cam, { left: -size, right: size, top: size, bottom: -size, near: 1, far: size * 2 + 260 });
+  cam.updateProjectionMatrix();
+  sunLight.shadow.normalBias = size * 0.0012;
+  sunLight.target.position.copy(controls.target).setY(0);
+  sunLight.position.copy(SUN).setLength(size + 130).add(sunLight.target.position);
+  renderer.shadowMap.needsUpdate = true;
+}
 
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(300, 300),
-  new THREE.MeshStandardMaterial({ color: 0x5d7a4c, roughness: 0.95 })
+  new THREE.PlaneGeometry(2400, 2400),
+  campusMaterials().grass.clone()
 );
+// the shared texture repeats every few metres; the plane's own UVs run 0-1
+ground.material.map = ground.material.map.clone();
+ground.material.map.repeat.multiplyScalar(2400);
+ground.position.y = -0.03;
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-// Asphalt in front of the gate and through its openings.
-const asphalt = new THREE.MeshStandardMaterial({ color: 0x55575b, roughness: 0.95 });
-const pavers = new THREE.MeshStandardMaterial({ color: 0xb8958b, roughness: 0.95 });
-function addPaving(width, depth, x, z, material = asphalt, y = 0.01) {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), material);
-  m.rotation.x = -Math.PI / 2;
-  m.position.set(x, y, z);
-  m.receiveShadow = true;
-  scene.add(m);
-}
+// The gate model has its own units; the layout says how big it is and where it stands.
+const { scale, modelCentreX, front } = gateLayout;
+const toModel = (p) => {
+  const { x, z } = toScene([p[0] - front[0], p[1] - front[1]]);
+  return [x / scale + modelCentreX, z / scale];
+};
+const wallLeft = gateLayout.wallLeft.map(toModel);
+const seatLeft = gateLayout.seatLeft.map(toModel);
 
 // ?detail=blockout shows the massing model only.
-const detail = new URLSearchParams(location.search).get('detail') === 'blockout' ? 'blockout' : 'full';
-const mainGate = createCuetMainGate({ detail });
-const GATE_CENTRE_X = 11;
-mainGate.position.x = -GATE_CENTRE_X;
-scene.add(mainGate);
-addPaving(60, 16.5, 2, 7.75);
-addPaving(12.2, 26, 0, -11.5);
-// Pink pavers in front of the planters on both sides.
-addPaving(19, 3.6, -17.5, 3.4, pavers, 0.02);
-addPaving(17, 5.6, 16.3, 3.6, pavers, 0.02);
+const detail = params.get('detail') === 'blockout' ? 'blockout' : 'full';
+const mainGate = createCuetMainGate({
+  detail,
+  site: {
+    wallLeft,
+    wallRight: gateLayout.wallRight.map(toModel),
+    seatLeft,
+    bedLeft: [...seatLeft, ...wallLeft.slice(0, -1), [-0.5, wallLeft[wallLeft.length - 1][1]]],
+    lampLeft: toModel(gateLayout.lampLeft),
+  },
+});
+const gateSite = new THREE.Group();
+gateSite.name = 'mainGateSite';
+mainGate.position.x = -modelCentreX;
+gateSite.add(mainGate);
+gateSite.scale.setScalar(scale);
+const stand = toScene(front);
+gateSite.position.set(stand.x, 0, stand.z);
+gateSite.rotation.y = yaw(gateLayout.yaw);
+scene.add(gateSite, createGateSurroundings(), createCampus());
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -104,9 +148,20 @@ window.addEventListener('resize', () => {
 function animate() {
   requestAnimationFrame(animate);
   controls.update();
+  if (camera.position.y < 0.6) {
+    camera.position.y = 0.6;
+    camera.lookAt(controls.target);
+  }
+  followShadow();
+  // From high up a far near-plane keeps the thin ground layers from flickering.
+  const near = THREE.MathUtils.clamp(camera.position.y * 0.05, 0.2, 10);
+  if (Math.abs(near - camera.near) > 0.02) {
+    camera.near = near;
+    camera.updateProjectionMatrix();
+  }
   renderer.render(scene, camera);
 }
 
 animate();
 
-if (import.meta.env.DEV) window.__campus = { THREE, scene, camera, controls, renderer, mainGate };
+if (import.meta.env.DEV) window.__campus = { THREE, scene, camera, controls, renderer, mainGate, followShadow };

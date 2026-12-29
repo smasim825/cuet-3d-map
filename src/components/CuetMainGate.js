@@ -193,33 +193,109 @@ function createWing(materials, detail) {
   return p.build();
 }
 
-/** Raised gilt Bangla name, drawn with whatever Bangla font the device has. */
+/** Raised gilt Bangla name with dark drop shadow and bronze extrusion for legibility. */
 function createBanglaSign(materials) {
+  const W = 2048;
+  const H = 1024;
+  const scale = 1280; // 1.6m x 0.8m -> 2048 x 1024 px
+
+  const drawText = (ctx, { fill, stroke, blur = 0, ox = 0, oy = 0 }) => {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = blur ? 'rgba(18, 8, 3, 0.75)' : 'transparent';
+    ctx.shadowBlur = blur;
+    const font = (px) =>
+      `700 ${px}px "Kohinoor Bangla","Bangla MN","Noto Sans Bengali","Noto Serif Bengali","Nirmala UI",Vrinda,sans-serif`;
+    // [text, centre x, centre y, width] in metres on the panel (1.6 x 0.8 m)
+    for (const [t, x, y, w] of [
+      ['চট্টগ্রাম প্রকৌশল', 0.8, 0.17, 1.14],
+      ['ও', 0.8, 0.4, 0.085],
+      ['প্রযুক্তি বিশ্ববিদ্যালয়', 0.8, 0.61, 1.4],
+    ]) {
+      ctx.font = font(100);
+      ctx.font = font((100 * w * scale) / ctx.measureText(t).width);
+      const px = x * scale + ox;
+      const py = y * scale + oy;
+      if (stroke) {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 2.5;
+        ctx.lineJoin = 'round';
+        ctx.strokeText(t, px, py);
+      }
+      ctx.fillStyle = fill;
+      ctx.fillText(t, px, py);
+    }
+    ctx.restore();
+  };
+
+  // 1. Alpha mask for the raised 3D letters
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 512;
-  const g = c.getContext('2d');
-  const font = (px) => `700 ${px}px "Noto Serif Bengali","Bangla MN","Kohinoor Bangla","Noto Sans Bengali","Nirmala UI",Vrinda,sans-serif`;
-  g.fillStyle = '#fff';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  // [text, centre x, centre y, width] in metres on the panel (1.6 x 0.8 m)
-  for (const [t, x, y, w] of [
-    ['চট্টগ্রাম প্রকৌশল', 0.8, 0.17, 1.1], ['ও', 0.8, 0.4, 0.075], ['প্রযুক্তি বিশ্ববিদ্যালয়', 0.8, 0.61, 1.36],
-  ]) {
-    g.font = font(100);
-    g.font = font((100 * w * 640) / g.measureText(t).width);
-    g.fillText(t, x * 640, y * 640);
-  }
+  c.width = W;
+  c.height = H;
+  drawText(c.getContext('2d'), { fill: '#fff', stroke: '#fff' });
   const alphaMap = new THREE.CanvasTexture(c);
-  alphaMap.anisotropy = 8;
-  const mat = materials.gold.clone();
-  Object.assign(mat, { alphaMap, alphaTest: 0.45, roughness: 0.35 });
-  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.6, 0.8), mat, 6);
+  alphaMap.anisotropy = 16;
+
+  // 2. Drop-shadow texture on the brick behind the letters (matches photo sun angle)
+  const sc = document.createElement('canvas');
+  sc.width = W;
+  sc.height = H;
+  drawText(sc.getContext('2d'), {
+    fill: 'rgba(18, 8, 3, 0.68)',
+    stroke: 'rgba(18, 8, 3, 0.5)',
+    blur: 10,
+    ox: -18,
+    oy: 22,
+  });
+  const shadowMap = new THREE.CanvasTexture(sc);
+  shadowMap.anisotropy = 16;
+
+  const group = new THREE.Group();
+  group.name = 'banglaName';
+  const plane = new THREE.PlaneGeometry(1.6, 0.8);
+
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: shadowMap,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+  const shadowMesh = new THREE.Mesh(plane, shadowMat);
+  shadowMesh.position.set(11.03, 3.79, -0.067);
+  group.add(shadowMesh);
+
+  // Dark bronze/gold extruded sides for depth contrast
+  const sideMat = materials.gold.clone();
+  Object.assign(sideMat, {
+    color: new THREE.Color(0x7a5310),
+    alphaMap,
+    alphaTest: 0.42,
+    roughness: 0.42,
+    metalness: 0.72,
+  });
+  const sides = new THREE.InstancedMesh(plane, sideMat, 8);
   const m = new THREE.Matrix4();
-  for (let i = 0; i < 6; i++) mesh.setMatrixAt(i, m.makeTranslation(11.03, 3.79, -0.065 + i * 0.006));
-  mesh.name = 'banglaName';
-  return mesh;
+  for (let i = 0; i < 8; i++) {
+    sides.setMatrixAt(i, m.makeTranslation(11.03, 3.79, -0.063 + i * 0.0045));
+  }
+  group.add(sides);
+
+  // Crisp bright-gold front face
+  const frontMat = materials.gold.clone();
+  Object.assign(frontMat, {
+    color: new THREE.Color(0xffe168),
+    alphaMap,
+    alphaTest: 0.35,
+    roughness: 0.2,
+    metalness: 0.82,
+  });
+  const frontMesh = new THREE.Mesh(plane, frontMat);
+  frontMesh.position.set(11.03, 3.79, -0.026);
+  group.add(frontMesh);
+
+  return group;
 }
 
 // ---------------------------------------------------------------- slatted gates
@@ -442,7 +518,7 @@ function createLamp(x, z, base) {
   return g;
 }
 
-function createLandscape(materials, detail) {
+function createLandscape(materials, detail, site) {
   const g = new THREE.Group();
   g.name = 'planters';
   const plan = (...i) => outline(...i);
@@ -457,7 +533,7 @@ function createLandscape(materials, detail) {
     curve(...[[-2.6, 1.0], [-1.4, 1.4], [0, 1.2], [1.0, 0.8], [1.65, 0.35]].map(toWorld)), toWorld([1.65, -0.8]))));
   // raised garden bed between the left seat wall and the boundary wall
   const bed = new Part('gardenBed', materials);
-  bed.add('soil', slab(plan([-0.5, 0], [-0.5, 1.2], [-10.5, 2.7], [-10.9, 1.95], [-6, 0.75]), 0, 0.52));
+  bed.add('soil', slab(plan(...site.bedLeft), 0, 0.52));
   g.add(bed.build());
   const seats = new Part('lowSeatWalls', materials);
   const seat = (a, b) => {
@@ -465,7 +541,7 @@ function createLandscape(materials, detail) {
     const m = new THREE.Matrix4().makeRotationY(-Math.atan2(b[1] - a[1], b[0] - a[0])).setPosition(a[0], 0, a[1]);
     seats.add('planterBrick', box(0, len, 0.1, 0.6, -0.18, 0.18).applyMatrix4(m));
   };
-  seat([-0.5, 1.2], [-10.5, 2.7]);
+  for (let i = 1; i < site.seatLeft.length; i++) seat(site.seatLeft[i - 1], site.seatLeft[i]);
   seat([21.25, 0.9], [23.0, 1.9]);
   g.add(seats.build());
 
@@ -487,18 +563,30 @@ function createLandscape(materials, detail) {
     fronds.add('frond', quad([11, 0.85, 0.5], [11 + c * 0.3 - s * 0.1, 1.16, 0.5 + s * 0.3 + 0.05], tip, [11 + c * 0.3 + s * 0.1, 1.1, 0.5 + s * 0.3 - 0.05]));
   }
   g.add(fronds.build());
-  g.add(createLamp(-0.9, 0.75, 0.5), createLamp(-7.5, 1.4, 0.5), createLamp(24.9, 0.1, 0.15));
+  g.add(createLamp(-0.9, 0.75, 0.5), createLamp(...site.lampLeft, 0.5), createLamp(24.9, 0.1, 0.15));
   return g;
 }
 
 // ---------------------------------------------------------------- assembly
 
+// Walls and left garden as fitted to the photographs. The photos cannot fix how
+// far back the walls run, so a surveyed layout may replace these [x, z] paths.
+const PHOTO_SITE = {
+  wallLeft: [[-11, 1.9], [-6, 0.7], [0.85, -0.25]],
+  wallRight: [[20.8, -0.1], [23.3, -0.3], [27, -0.8], [32, 0.8], [37, 4.6]],
+  seatLeft: [[-0.5, 1.2], [-10.5, 2.7]],
+  bedLeft: [[-0.5, 0], [-0.5, 1.2], [-10.5, 2.7], [-10.9, 1.95], [-6, 0.75]],
+  lampLeft: [-7.5, 1.4],
+};
+
 /**
  * @param {object} [options]
  * @param {'full'|'blockout'} [options.detail] blockout = massing only
+ * @param {Partial<typeof PHOTO_SITE>} [options.site] wall and garden paths, in model units
  * @returns {THREE.Group} group with a named child per component
  */
-export function createCuetMainGate({ detail = 'full' } = {}) {
+export function createCuetMainGate({ detail = 'full', site: siteOptions = {} } = {}) {
+  const site = { ...PHOTO_SITE, ...siteOptions };
   const full = detail === 'full';
   const materials = createGateMaterials(!full);
   const gate = new THREE.Group();
@@ -520,10 +608,10 @@ export function createCuetMainGate({ detail = 'full' } = {}) {
     createWing(materials, full),
     right,
     createGates(materials),
-    createBoundaryWall('wallLeft', materials, [[-11, 1.9], [-6, 0.7], [0.85, -0.25]], full),
-    createBoundaryWall('wallRight', materials, [[20.8, -0.1], [23.3, -0.3], [27, -0.8], [32, 0.8], [37, 4.6]], full),
+    createBoundaryWall('wallLeft', materials, site.wallLeft, full),
+    createBoundaryWall('wallRight', materials, site.wallRight, full),
     createMonument(materials, full),
-    createLandscape(materials, full),
+    createLandscape(materials, full, site),
   );
   gate.position.y = GATE.groundOffset;
   return gate;
