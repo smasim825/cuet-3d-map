@@ -12,6 +12,7 @@ import { createGateSurroundings } from './components/GateSurroundings.js';
 import { createCampus } from './components/campus/index.js';
 import { createSkyDome, createAtmosphericScatterPass } from './components/atmosphere.js';
 import { createFppVisitMode } from './components/FppVisitMode.js';
+import { createUavController } from './uav/uavController.js';
 import { campusMaterials, setFoliageSunDirection } from './components/campus/kit.js';
 import { mainGate as gateLayout } from './data/campusLayout.js';
 import { toScene, yaw } from './data/geo.js';
@@ -193,6 +194,13 @@ const fpp = createFppVisitMode({
   views: VIEWS,
 });
 
+const uav = createUavController({
+  scene,
+  camera,
+  controls,
+  fpp,
+});
+
 // Buttons for the newer places, in the same bar as the visit mode's own.
 const navBar = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Map View')?.parentElement;
 for (const [label, key] of [['Medical Centre', 'medical'], ['Canteen Garden', 'hangout'], ['Central Field', 'field'], ['Goal Chattar', 'chattar'],
@@ -203,18 +211,36 @@ for (const [label, key] of [['Medical Centre', 'medical'], ['Canteen Garden', 'h
   const b = navBar.lastElementChild.cloneNode();
   b.textContent = label;
   b.addEventListener('click', () => {
+    if (uav.isActive()) uav.setActive(false);
     // the overview is an aerial view, so leave the visit mode the way Map View does
     if (key === 'overview' && fpp.isActive()) fpp.setActive(false);
     fpp.teleportTo(key);
   });
   navBar.insertBefore(b, navBar.lastElementChild);
 }
+if (navBar) {
+  for (const existing of navBar.querySelectorAll('button')) {
+    existing.addEventListener('click', () => {
+      if (uav.isActive()) uav.setActive(false);
+    });
+  }
+  const uavBtn = navBar.lastElementChild.cloneNode();
+  uavBtn.textContent = 'Fly UAV (U)';
+  uavBtn.addEventListener('click', () => uav.toggle());
+  navBar.insertBefore(uavBtn, navBar.firstElementChild);
+}
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.code !== 'KeyU') return;
+  const tag = e.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+  uav.toggle();
+});
 
 // The shadow map covers the area being looked at: tight close up, wide from afar.
 let shadowSize = 0;
 const shadowAt = new THREE.Vector3(Infinity, 0, 0);
 function followShadow() {
-  const target = fpp.isActive() ? fpp.getShadowTarget() : controls.target;
+  const target = uav.isActive() ? uav.getShadowTarget() : fpp.isActive() ? fpp.getShadowTarget() : controls.target;
   const reach = camera.position.distanceTo(target);
   const size = [32, 68, 135, 265].find((s) => reach < s * 0.9) ?? 265;
   if (size === shadowSize && shadowAt.distanceTo(target) < size * 0.15) return;
@@ -294,13 +320,16 @@ const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = clock.getDelta();
-  if (fpp.isActive()) {
-    fpp.update(dt);
-  } else {
-    controls.update();
-    if (camera.position.y < 0.6) {
-      camera.position.y = 0.6;
-      camera.lookAt(controls.target);
+  uav.update(dt);
+  if (!uav.isActive()) {
+    if (fpp.isActive()) {
+      fpp.update(dt);
+    } else {
+      controls.update();
+      if (camera.position.y < 0.6) {
+        camera.position.y = 0.6;
+        camera.lookAt(controls.target);
+      }
     }
   }
   followShadow();
@@ -339,6 +368,7 @@ if (import.meta.env.DEV) {
     hemiLight,
     fillLight,
     mainGate,
+    uav,
     followShadow,
   };
 }
