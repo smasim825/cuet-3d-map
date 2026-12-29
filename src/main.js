@@ -31,9 +31,9 @@ const camera = new THREE.PerspectiveCamera(
   1500
 );
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false; // the scene is static; see followShadow()
@@ -140,18 +140,19 @@ fillLight.position.set(36, 16, -28);
 
 scene.add(sunLight, sunLight.target, hemiLight, fillLight);
 
-// Efficient screen-space ambient occlusion via EffectComposer + GTAOPass
+// Optional post-processing pipeline (toggled off by default so laptops stay at smooth 60 FPS).
+let postFxEnabled = false;
 const renderTarget = new THREE.WebGLRenderTarget(
   window.innerWidth,
   window.innerHeight,
-  { type: THREE.HalfFloatType, samples: 4 }
+  { type: THREE.HalfFloatType }
 );
 const composer = new EffectComposer(renderer, renderTarget);
-composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+composer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 composer.setSize(window.innerWidth, window.innerHeight);
 
 const renderPass = new RenderPass(scene, camera);
-const gtaoPass = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
+const gtaoPass = new GTAOPass(scene, camera, Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
 gtaoPass.output = GTAOPass.OUTPUT.Default;
 gtaoPass.blendIntensity = 0.54;
 gtaoPass.updateGtaoMaterial({
@@ -159,20 +160,20 @@ gtaoPass.updateGtaoMaterial({
   distanceExponent: 1.45,
   thickness: 1.6,
   scale: 1.0,
-  samples: 12,
+  samples: 6,
   distanceFallOff: 0.9,
 });
 gtaoPass.updatePdMaterial({
   lumaPhi: 10,
   depthPhi: 2,
   normalPhi: 3,
-  radius: 6,
-  samples: 8,
+  radius: 4,
+  samples: 4,
 });
 const atmosphericPass = createAtmosphericScatterPass(camera, sunDir, gtaoPass.depthTexture);
 // Selective HDR bloom: high threshold (> 1.0) isolates emissive lanterns & sun core only
 const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  new THREE.Vector2(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2)),
   0.24,
   0.45,
   1.08
@@ -208,6 +209,19 @@ for (const [label, key] of [['Medical Centre', 'medical'], ['Canteen Garden', 'h
     fpp.teleportTo(key);
   });
   navBar.insertBefore(b, navBar.lastElementChild);
+}
+
+if (navBar) {
+  const fxBtn = navBar.lastElementChild.cloneNode();
+  fxBtn.textContent = 'Post-FX: Off';
+  fxBtn.style.background = 'rgba(15,23,42,0.85)';
+  fxBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    postFxEnabled = !postFxEnabled;
+    fxBtn.textContent = postFxEnabled ? 'Post-FX: On' : 'Post-FX: Off';
+    fxBtn.style.background = postFxEnabled ? '#0f766e' : 'rgba(15,23,42,0.85)';
+  });
+  navBar.appendChild(fxBtn);
 }
 
 // The shadow map covers the area being looked at: tight close up, wide from afar.
@@ -284,10 +298,12 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  composer.setSize(window.innerWidth, window.innerHeight);
-  gtaoPass.setSize(window.innerWidth, window.innerHeight);
-  bloomPass.setSize(window.innerWidth, window.innerHeight);
-  atmosphericPass.uniforms.tDepth.value = gtaoPass.depthTexture;
+  if (postFxEnabled) {
+    composer.setSize(window.innerWidth, window.innerHeight);
+    gtaoPass.setSize(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
+    bloomPass.setSize(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
+    atmosphericPass.uniforms.tDepth.value = gtaoPass.depthTexture;
+  }
 });
 
 const clock = new THREE.Clock();
@@ -314,10 +330,14 @@ function animate() {
   skyDome.position.copy(camera.position);
   const altFactor = THREE.MathUtils.clamp((camera.position.y - 60) / 300, 0, 1);
   scene.fog.density = THREE.MathUtils.lerp(BASE_FOG_DENSITY, 0.00038, altFactor);
-  // Attenuate AO at high bird's-eye altitudes so Map View stays crisp and bright
-  gtaoPass.blendIntensity = 0.54 * THREE.MathUtils.clamp(1 - (camera.position.y - 80) / 220, 0.18, 1);
-  atmosphericPass.update(camera);
-  composer.render();
+  if (postFxEnabled) {
+    // Attenuate AO at high bird's-eye altitudes so Map View stays crisp and bright
+    gtaoPass.blendIntensity = 0.54 * THREE.MathUtils.clamp(1 - (camera.position.y - 80) / 220, 0.18, 1);
+    atmosphericPass.update(camera);
+    composer.render();
+  } else {
+    renderer.render(scene, camera);
+  }
 }
 
 animate();
