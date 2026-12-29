@@ -1,0 +1,190 @@
+import * as THREE from 'three';
+import { FLIGHT_CONFIG } from './flightConfig.js';
+import { createControlInput } from './controlInput.js';
+import { loadAircraftModel } from './aircraftModel.js';
+import { createFlightPhysics } from './flightPhysics.js';
+import { createFlightHud } from './flightHud.js';
+
+/**
+ * Orchestrates the UAV model, unified control input, fixed-timestep physics,
+ * Chase / FPV nose cameras (C toggle), and full Flight HUD.
+ */
+export function createUavController({ scene, camera, controls, fpp, config = FLIGHT_CONFIG }) {
+  let active = false;
+  let cameraMode = 'CHASE'; // 'CHASE' | 'FPV'
+
+  const model = loadAircraftModel({
+    modelScale: config.modelScale,
+    wheelOffsetY: config.wheelOffsetY,
+  });
+  scene.add(model.root);
+
+  const physics = createFlightPhysics(config);
+  const hud = createFlightHud({
+    initialRacingAltitude: config.racingAltitudeEnabled,
+    onToggleRacingAltitude: (enabled) => physics.setRacingAltitude(enabled),
+  });
+
+  const input = createControlInput({
+    throttleRate: config.throttleRate,
+    onReset: () => {
+      physics.reset();
+      input.resetThrottle();
+    },
+    onTogglePause: () => {
+      physics.togglePause();
+    },
+    onToggleCamera: () => {
+      cameraMode = cameraMode === 'CHASE' ? 'FPV' : 'CHASE';
+      if (cameraMode === 'CHASE') {
+        camera.up.set(0, 1, 0);
+        updateChaseCamera(1.0);
+      }
+    },
+  });
+
+  const camOffset = new THREE.Vector3();
+  const desiredCamPos = new THREE.Vector3();
+  const lookTarget = new THREE.Vector3();
+  const smoothedLookTarget = new THREE.Vector3();
+  const interpPos = new THREE.Vector3();
+  const fpvLocalPos = new THREE.Vector3(0, 0.09, -0.34);
+  const fpvWorldPos = new THREE.Vector3();
+  let smoothedHeading = config.spawn.heading;
+  let smoothedPitch = 0;
+
+  function syncModelTransform() {
+    const s = physics.state;
+    const a = s.paused ? 1 : s.interpAlpha;
+    interpPos.lerpVectors(s.prevPosition, s.position, a);
+    const gearY = THREE.MathUtils.lerp(s.prevGearCompression, s.gearCompression, a);
+    model.root.position.set(interpPos.x, interpPos.y + gearY, interpPos.z);
+    model.root.rotation.order = 'YXZ';
+    model.root.rotation.y = THREE.MathUtils.lerp(s.prevHeading, s.heading, a);
+    model.root.rotation.x = THREE.MathUtils.lerp(s.prevPitch, s.pitch, a);
+    model.root.rotation.z = THREE.MathUtils.lerp(s.prevRoll, s.roll, a);
+    model.root.updateMatrixWorld();
+  }
+
+  function updateChaseCamera(dt) {
+    const s = physics.state;
+    const snap = dt >= 0.99;
+    const clampedDt = Math.min(dt, 0.1);
+    const rotFollow = 1 - Math.exp(-8.0 * clampedDt);
+    const posFollow = 1 - Math.exp(-9.0 * clampedDt);
+    const lookFollow = 1 - Math.exp(-10.0 * clampedDt);
+
+    if (snap) {
+      smoothedHeading = model.root.rotation.y;
+      smoothedPitch = model.root.rotation.x;
+    } else {
+      smoothedHeading += (model.root.rotation.y - smoothedHeading) * rotFollow;
+      smoothedPitch += (model.root.rotation.x - smoothedPitch) * rotFollow;
+    }
+
+    const sinH = Math.sin(smoothedHeading);
+    const cosH = Math.cos(smoothedHeading);
+    // Subtle speed-based pullback (4.0 m on ground -> ~5.2 m at high speed)
+    const speedT = THREE.MathUtils.clamp(s.airspeed / 24, 0, 1);
+    const dist = 4.0 + speedT * 1.2;
+    const height = 1.75 - Math.sin(smoothedPitch) * 0.45 + speedT * 0.15;
+
+    camOffset.set(sinH * dist, height, cosH * dist);
+    desiredCamPos.copy(model.root.position).add(camOffset);
+    desiredCamPos.y = Math.max(0.45, desiredCamPos.y);
+
+    if (snap) {
+      camera.position.copy(desiredCamPos);
+    } else {
+      camera.position.lerp(desiredCamPos, posFollow);
+    }
+    camera.up.set(0, 1, 0);
+
+    // Smooth look-ahead prevents jitter during climbs, dives, and turns
+    const ahead = 4.8;
+    lookTarget.set(
+      model.root.position.x - sinH * ahead,
+      model.root.position.y + 0.45 + Math.sin(smoothedPitch) * 2.0,
+      model.root.position.z - cosH * ahead
+    );
+    if (snap) {
+      smoothedLookTarget.copy(lookTarget);
+    } else {
+      smoothedLookTarget.lerp(lookTarget, lookFollow);
+    }
+    camera.lookAt(smoothedLookTarget);
+  }
+
+  function updateFpvCamera() {
+    fpvWorldPos.copy(fpvLocalPos).applyMatrix4(model.root.matrixWorld);
+    camera.position.copy(fpvWorldPos);
+    camera.quaternion.copy(model.root.quaternion);
+  }
+
+  function setActive(next) {
+    const target = Boolean(next);
+    if (active === target) return;
+    active = target;
+
+    if (active) {
+      if (fpp && fpp.isActive()) fpp.setActive(false);
+      controls.enabled = false;
+      input.setEnabled(true);
+      hud.setVisible(true);
+      syncModelTransform();
+      if (cameraMode === 'FPV') {
+        updateFpvCamera();
+      } else {
+        updateChaseCamera(1.0);
+      }
+      hud.update(physics.state, config, cameraMode);
+    } else {
+      input.setEnabled(false);
+      hud.setVisible(false);
+      camera.up.set(0, 1, 0);
+      controls.target.copy(physics.state.position).add(new THREE.Vector3(0, 0.4, 0));
+      controls.enabled = true;
+    }
+  }
+
+  function toggle() {
+    setActive(!active);
+  }
+
+  function update(dt) {
+    if (active) {
+      const c = input.sample(dt);
+      physics.update(c, dt);
+      if (physics.state.flightState === 'CRASHED') {
+        input.resetThrottle();
+      }
+      if (!physics.state.paused) {
+        model.updatePropeller(physics.state.throttle, dt);
+      }
+      syncModelTransform();
+      if (cameraMode === 'FPV') {
+        updateFpvCamera();
+      } else {
+        updateChaseCamera(dt);
+      }
+      hud.update(physics.state, config, cameraMode);
+    } else {
+      syncModelTransform();
+    }
+  }
+
+  syncModelTransform();
+
+  return {
+    model,
+    physics,
+    input,
+    hud,
+    isActive: () => active,
+    getCameraMode: () => cameraMode,
+    setActive,
+    toggle,
+    update,
+    getShadowTarget: () => physics.state.position,
+  };
+}
