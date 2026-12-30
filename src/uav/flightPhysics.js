@@ -44,6 +44,7 @@ export function createFlightPhysics(config) {
     landingReason: '',
     notificationTimer: 0,
     collision: null, // the wreck's motion after hitting something
+    graze: null, // active minor/moderate grazing event (trees, poles)
     prevPosition: new THREE.Vector3(config.spawn.x, spawnY, config.spawn.z),
     prevHeading: config.spawn.heading,
     prevPitch: 0,
@@ -56,6 +57,7 @@ export function createFlightPhysics(config) {
   function reset() {
     accumulator = 0;
     landing.reset();
+    collisions?.reset();
     state.position.set(config.spawn.x, spawnY, config.spawn.z);
     state.prevPosition.copy(state.position);
     state.velocity.set(0, 0, 0);
@@ -87,6 +89,7 @@ export function createFlightPhysics(config) {
     state.landingReason = '';
     state.notificationTimer = 0;
     state.collision = null;
+    state.graze = null;
     state.interpAlpha = 1;
   }
 
@@ -106,6 +109,17 @@ export function createFlightPhysics(config) {
   function setRacingAltitude(enabled) {
     config.racingAltitudeEnabled = Boolean(enabled);
     config.maxAltitude = config.racingAltitudeEnabled ? config.racingAltitudeLimit : Infinity;
+  }
+
+  function setFullSpeed(enabled) {
+    config.fullSpeedEnabled = Boolean(enabled);
+    config.maxFlightSpeed = config.fullSpeedEnabled ? config.fullMaxSpeed : config.standardMaxSpeed;
+    config.maxThrust = config.fullSpeedEnabled ? config.fullMaxThrust : config.standardMaxThrust;
+    config.propPitchSpeed = config.fullSpeedEnabled ? config.fullPropPitchSpeed : config.standardPropPitchSpeed;
+  }
+
+  function setHarderCollisions(enabled) {
+    config.harderCollisions = Boolean(enabled);
   }
 
   function togglePause() {
@@ -151,6 +165,27 @@ export function createFlightPhysics(config) {
   function applyAirborneAttitude(controls, dt, airAuthority) {
     const assist = THREE.MathUtils.clamp(config.flightAssist, 0, 1);
 
+    // Decaying wing-rock wobble & mild control disturbance after grazing foliage or a post
+    let controlScale = 1;
+    let effAssist = assist;
+    let wobbleRollVel = 0;
+    let wobblePitchVel = 0;
+    let wobbleYawRate = 0;
+    const graze = state.graze;
+    if (graze && graze.age < (graze.wobbleDuration ?? 0)) {
+      const t = graze.age;
+      const u = 1 - t / graze.wobbleDuration;
+      const env = u * u;
+      controlScale = 1 - (graze.controlDip ?? 0.25) * env;
+      effAssist = assist * (1 - 0.65 * env);
+      const sgn = graze.side || 1;
+      const w = (graze.wobbleStrength ?? 0.55) * env;
+      wobbleRollVel = sgn * (Math.sin(t * 17.0) * 1.45 + Math.sin(t * 29.0 + 0.7) * 0.45) * w;
+      wobblePitchVel = (Math.sin(t * 12.5 + 1.1) * 0.55 + Math.cos(t * 23.0) * 0.2) * w;
+      wobbleYawRate = sgn * Math.sin(t * 14.0 + 0.4) * 0.14 * w;
+    }
+    const effAuth = airAuthority * controlScale;
+
     // Track release timers so auto-leveling doesn't fight active turns or holds
     if (Math.abs(controls.pitch) > 0.02) {
       state.pitchReleaseTimer = 0;
@@ -167,12 +202,12 @@ export function createFlightPhysics(config) {
     // Weighty angular velocity targets for pitch
     let targetPitchVel = 0;
     if (Math.abs(controls.pitch) > 0.02) {
-      targetPitchVel = controls.pitch * config.pitchRate * airAuthority;
-    } else if (assist > 0 && state.pitchReleaseTimer >= config.stabilizeDelay) {
+      targetPitchVel = controls.pitch * config.pitchRate * effAuth;
+    } else if (effAssist > 0 && state.pitchReleaseTimer >= config.stabilizeDelay) {
       const bankDrop = -config.bankNoseDrop * (1 - Math.cos(state.roll));
       const stallDrop = state.airspeed < config.stallSpeed ? -0.18 : 0;
       const targetPitch = config.cruisePitch + bankDrop + stallDrop;
-      targetPitchVel = (targetPitch - state.pitch) * config.pitchAutoLevelRate * assist;
+      targetPitchVel = (targetPitch - state.pitch) * config.pitchAutoLevelRate * effAssist;
     } else if (state.airspeed < config.stallSpeed) {
       // Natural stall nose-drop even before release delay expires
       targetPitchVel = -0.35;
@@ -184,10 +219,13 @@ export function createFlightPhysics(config) {
     // Weighty angular velocity targets for roll
     let targetRollVel = 0;
     if (Math.abs(controls.roll) > 0.02) {
-      targetRollVel = controls.roll * config.rollRate * airAuthority;
-    } else if (assist > 0 && state.rollReleaseTimer >= config.stabilizeDelay) {
-      targetRollVel = -state.roll * config.rollAutoLevelRate * assist;
+      targetRollVel = controls.roll * config.rollRate * effAuth;
+    } else if (effAssist > 0 && state.rollReleaseTimer >= config.stabilizeDelay) {
+      targetRollVel = -state.roll * config.rollAutoLevelRate * effAssist;
     }
+
+    targetRollVel += wobbleRollVel;
+    targetPitchVel += wobblePitchVel;
 
     const pInertia = 1 - Math.exp(-config.pitchInertia * dt);
     const rInertia = 1 - Math.exp(-config.rollInertia * dt);
@@ -200,7 +238,7 @@ export function createFlightPhysics(config) {
     // Yaw (A/D) + coordinated banking turns (+roll left -> +heading left turn)
     const bankTurn = Math.sin(state.roll) * config.bankTurnRate;
     const rudderTurn = controls.yaw * config.yawRate;
-    state.heading += (rudderTurn + bankTurn) * airAuthority * dt;
+    state.heading += (rudderTurn + bankTurn) * effAuth * dt + wobbleYawRate * dt;
   }
 
   function handleGroundContact() {
@@ -235,6 +273,7 @@ export function createFlightPhysics(config) {
   function stepSimulation(controls, dt) {
     updateSuspension(dt);
     landing.updateBrakeInput(state, controls, dt);
+    collisions?.tick(state, dt);
 
     if (state.collision) {
       collisions.stepWreck(state, dt);
@@ -502,6 +541,8 @@ export function createFlightPhysics(config) {
     setPayload,
     setColliders,
     setRacingAltitude,
+    setFullSpeed,
+    setHarderCollisions,
     togglePause,
     update,
   };

@@ -44,10 +44,19 @@ export const FLIGHT_CONFIG = {
   aspectRatio: 5.26, // b^2 / S = 1.41^2 / 0.378
   oswaldE: 0.8, // span efficiency factor
 
-  // Propulsion (4.2 kgf / ~41 N static, tapers with speed so top level speed ≈ 37 m/s)
-  maxThrust: 41.0, // N static thrust (T/W ≈ 1.5)
-  propPitchSpeed: 54.0, // m/s linear thrust decay speed
-  throttlePower: 2.15, // realistic ESC/prop curve (38% thr ≈ 15 m/s cruise; 70% thr ≈ 20-25 m takeoff)
+  // Propulsion (default: 0-100% mapped across 0-26 m/s; full speed toggle: 41 N / ~36 m/s)
+  standardMaxSpeed: 26.0, // m/s default level-flight max
+  fullMaxSpeed: 36.0, // m/s real UAV max when Full Speed is enabled
+  standardMaxThrust: 31.0, // N (0-100% throttle reaches ~26 m/s smoothly)
+  standardPropPitchSpeed: 35.0, // m/s linear thrust decay for 26 m/s mode
+  fullMaxThrust: 41.0, // N static thrust (T/W ≈ 1.5)
+  fullPropPitchSpeed: 58.0, // m/s linear thrust decay for 36 m/s mode
+  fullSpeedEnabled: false,
+  harderCollisions: false,
+
+  maxThrust: 31.0, // active static thrust (N)
+  propPitchSpeed: 35.0, // active linear thrust decay speed (m/s)
+  throttlePower: 2.15, // realistic ESC/prop curve
   throttleRate: 0.42, // per second while holding W / S
   throttleResponse: 2.8, // slower, smoother throttle lag so plane doesn't jump up after liftoff
 
@@ -63,7 +72,7 @@ export const FLIGHT_CONFIG = {
   groundBrakeDecel: 10.5, // m/s^2 wheel braking with S
   groundSteerRate: 0.85, // rad/s crisp, controlled ground steering
   maxGroundSpeed: 20.0, // m/s
-  maxFlightSpeed: 24.0, // m/s max airspeed cap
+  maxFlightSpeed: 26.0, // m/s active max airspeed cap (26 standard / 36 full speed)
 
   // Takeoff & climb
   takeoffSpeed: PAYLOAD_PRESETS.withPayload.takeoffSpeed, // m/s (1.2 x stall speed)

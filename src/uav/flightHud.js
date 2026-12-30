@@ -21,7 +21,11 @@ const STATE_COLORS = {
  */
 export function createFlightHud({
   initialRacingAltitude = true,
+  initialFullSpeed = false,
+  initialHarderCollisions = false,
   onToggleRacingAltitude = () => {},
+  onToggleFullSpeed = () => {},
+  onToggleHarderCollisions = () => {},
 } = {}) {
   const root = document.createElement('div');
   root.id = 'uav-flight-hud';
@@ -160,13 +164,103 @@ export function createFlightHud({
     </div>
   `;
 
-  root.append(topPill, banner, reticle, panel);
+  // Top-right "Remove Limitations" toggle box
+  const limitsPanel = document.createElement('div');
+  limitsPanel.style.cssText = [
+    'position:fixed',
+    'top:84px',
+    'right:16px',
+    'width:218px',
+    'padding:10px 13px',
+    'border-radius:12px',
+    'background:rgba(15,23,42,0.78)',
+    'backdrop-filter:blur(8px)',
+    'border:1px solid rgba(255,255,255,0.14)',
+    'color:#f1f5f9',
+    'font-size:11.5px',
+    'line-height:1.4',
+    'pointer-events:auto',
+    'box-shadow:0 8px 24px rgba(0,0,0,0.28)',
+  ].join(';');
+
+  limitsPanel.innerHTML = `
+    <label style="display:flex;align-items:center;gap:8px;font-weight:700;padding-bottom:7px;margin-bottom:7px;border-bottom:1px solid rgba(255,255,255,0.12);cursor:pointer;user-select:none;">
+      <input type="checkbox" data-remove-limits style="cursor:pointer;accent-color:#f59e0b;"/>
+      <span>Remove Limitations</span>
+    </label>
+    <div style="display:flex;flex-direction:column;gap:6px;padding-left:2px;font-size:11px;">
+      <label style="display:flex;align-items:center;gap:7px;cursor:pointer;user-select:none;opacity:0.92;">
+        <input type="checkbox" data-unlim-alt ${!initialRacingAltitude ? 'checked' : ''} style="cursor:pointer;accent-color:#38bdf8;"/>
+        <span>Unlimited Altitude</span>
+      </label>
+      <label style="display:flex;align-items:center;gap:7px;cursor:pointer;user-select:none;opacity:0.92;">
+        <input type="checkbox" data-full-spd ${initialFullSpeed ? 'checked' : ''} style="cursor:pointer;accent-color:#34d399;"/>
+        <span>Full Speed (36 m/s)</span>
+      </label>
+      <label style="display:flex;align-items:center;gap:7px;cursor:pointer;user-select:none;opacity:0.92;">
+        <input type="checkbox" data-hard-col ${initialHarderCollisions ? 'checked' : ''} style="cursor:pointer;accent-color:#f87171;"/>
+        <span>Harder Collisions</span>
+      </label>
+    </div>
+  `;
+
+  root.append(topPill, banner, reticle, panel, limitsPanel);
   document.body.appendChild(root);
 
   const racingCheckbox = panel.querySelector('[data-racing-alt]');
+  const masterLimitsCheckbox = limitsPanel.querySelector('[data-remove-limits]');
+  const unlimAltCheckbox = limitsPanel.querySelector('[data-unlim-alt]');
+  const fullSpdCheckbox = limitsPanel.querySelector('[data-full-spd]');
+  const hardColCheckbox = limitsPanel.querySelector('[data-hard-col]');
+
+  function syncMasterState() {
+    const states = [unlimAltCheckbox.checked, fullSpdCheckbox.checked, hardColCheckbox.checked];
+    const onCount = states.filter(Boolean).length;
+    masterLimitsCheckbox.checked = onCount === 3;
+    masterLimitsCheckbox.indeterminate = onCount > 0 && onCount < 3;
+  }
+
+  syncMasterState();
+
   racingCheckbox.addEventListener('change', (e) => {
-    onToggleRacingAltitude(e.target.checked);
+    const racing = e.target.checked;
+    unlimAltCheckbox.checked = !racing;
+    syncMasterState();
+    onToggleRacingAltitude(racing);
     // Prevent Space (airbrake) from toggling the checkbox after clicking it
+    e.target.blur();
+  });
+
+  masterLimitsCheckbox.addEventListener('change', (e) => {
+    const on = e.target.checked;
+    masterLimitsCheckbox.indeterminate = false;
+    unlimAltCheckbox.checked = on;
+    racingCheckbox.checked = !on;
+    fullSpdCheckbox.checked = on;
+    hardColCheckbox.checked = on;
+    onToggleRacingAltitude(!on);
+    onToggleFullSpeed(on);
+    onToggleHarderCollisions(on);
+    e.target.blur();
+  });
+
+  unlimAltCheckbox.addEventListener('change', (e) => {
+    const unlim = e.target.checked;
+    racingCheckbox.checked = !unlim;
+    syncMasterState();
+    onToggleRacingAltitude(!unlim);
+    e.target.blur();
+  });
+
+  fullSpdCheckbox.addEventListener('change', (e) => {
+    syncMasterState();
+    onToggleFullSpeed(e.target.checked);
+    e.target.blur();
+  });
+
+  hardColCheckbox.addEventListener('change', (e) => {
+    syncMasterState();
+    onToggleHarderCollisions(e.target.checked);
     e.target.blur();
   });
 
@@ -212,7 +306,7 @@ export function createFlightHud({
 
     reticle.style.display = cameraMode === 'FPV' ? 'block' : 'none';
 
-    const maxBarSpd = 25.0;
+    const maxBarSpd = config.maxFlightSpeed || 26.0;
     const spdPct = Math.min(100, (state.airspeed / maxBarSpd) * 100);
     const stallPct = Math.min(100, (config.stallSpeed / maxBarSpd) * 100);
     const toPct = Math.min(100, (config.takeoffSpeed / maxBarSpd) * 100);
@@ -244,25 +338,25 @@ export function createFlightHud({
         ? '—'
         : `${state.touchdownVs.toFixed(2)} m/s`;
     el.res.textContent = state.landingResult || '—';
-    el.res.style.color =
+    const resultColor =
       state.landingResult === 'SUCCESSFUL LANDING'
         ? '#4ade80'
-        : state.landingResult === 'HARD LANDING'
-          ? '#fbbf24'
-          : state.landingResult === 'CRASHED' || state.landingResult === 'COLLISION'
-            ? '#f87171'
-            : '#f1f5f9';
+        : state.landingResult === 'MINOR GRAZE'
+          ? '#fde047'
+          : state.landingResult === 'MODERATE GRAZE'
+            ? '#fb923c'
+            : state.landingResult === 'HARD LANDING'
+              ? '#fbbf24'
+              : state.landingResult === 'CRASHED' || state.landingResult === 'COLLISION'
+                ? '#f87171'
+                : '#f1f5f9';
+    el.res.style.color = resultColor;
 
-    // Touchdown notification banner
+    // Touchdown / grazing notification banner
     if (state.landingResult && state.notificationTimer > 0) {
       banner.style.display = 'block';
       el.bannerTitle.textContent = state.collision ? 'COLLISION — Press R to Reset' : state.landingResult;
-      el.bannerTitle.style.color =
-        state.landingResult === 'SUCCESSFUL LANDING'
-          ? '#4ade80'
-          : state.landingResult === 'HARD LANDING'
-            ? '#fbbf24'
-            : '#f87171';
+      el.bannerTitle.style.color = resultColor;
       el.bannerSub.textContent =
         state.landingResult === 'CRASHED'
           ? `${state.landingReason} — Press R to reset`

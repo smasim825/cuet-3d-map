@@ -228,12 +228,21 @@ export function createColliders({ gate, trees }) {
   function hit(x, y, z, normal) {
     const near = squares.get(key(Math.floor(x / SQUARE), Math.floor(z / SQUARE)));
     if (!near) return null;
+    let soft = null;
+    let sx = 0;
+    let sy = 0;
+    let sz = 0;
     for (const o of near) {
       if (o.kind === 'ellipsoid') {
+        if (soft) continue;
         const [dx, dy, dz] = [(x - o.x) / o.r, (y - o.y) / o.h, (z - o.z) / o.r];
         if (dx * dx + dy * dy + dz * dz >= 1) continue;
-        normal.set(dx / o.r, dy / o.h, dz / o.r).normalize();
-        return o;
+        const len = Math.hypot(dx / o.r, dy / o.h, dz / o.r) || 1;
+        soft = o;
+        sx = (dx / o.r) / len;
+        sy = (dy / o.h) / len;
+        sz = (dz / o.r) / len;
+        continue;
       }
       if (o.kind === 'boxes') {
         const [i, j, k] = [Math.floor((x - o.x) / BOX), Math.floor((y - o.y) / BOX), Math.floor((z - o.z) / BOX)];
@@ -265,6 +274,10 @@ export function createColliders({ gate, trees }) {
       if (o.y1 - y < d) normal.set(0, 1, 0);
       else normal.normalize();
       return o;
+    }
+    if (soft) {
+      normal.set(sx, sy, sz);
+      return soft;
     }
     return null;
   }

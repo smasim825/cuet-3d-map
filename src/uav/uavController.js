@@ -26,7 +26,11 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
   const physics = createFlightPhysics(config);
   const hud = createFlightHud({
     initialRacingAltitude: config.racingAltitudeEnabled,
+    initialFullSpeed: config.fullSpeedEnabled,
+    initialHarderCollisions: config.harderCollisions,
     onToggleRacingAltitude: (enabled) => physics.setRacingAltitude(enabled),
+    onToggleFullSpeed: (enabled) => physics.setFullSpeed(enabled),
+    onToggleHarderCollisions: (enabled) => physics.setHarderCollisions(enabled),
   });
 
   const input = createControlInput({
@@ -134,14 +138,28 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
     camera.quaternion.copy(model.root.quaternion);
   }
 
-  /** Short, fading jolt after an impact. */
+  /** Short, fading jolt after a crash impact or minor/moderate graze. */
   function shakeCamera() {
-    const { collision } = physics.state;
-    const left = collision && !physics.state.paused ? 1 - collision.age / SHAKE_TIME : 0;
+    const { collision, graze, paused } = physics.state;
     shake.set(0, 0, 0);
-    if (left <= 0) return;
-    const size = SHAKE_SIZE * Math.min(1, collision.speed / 18) * left * left;
-    const t = collision.age;
+    if (paused) return;
+
+    let size = 0;
+    let t = 0;
+    if (collision) {
+      const left = 1 - collision.age / SHAKE_TIME;
+      if (left <= 0) return;
+      size = SHAKE_SIZE * Math.min(1, collision.speed / 18) * left * left;
+      t = collision.age;
+    } else if (graze) {
+      const left = 1 - graze.age / graze.duration;
+      if (left <= 0) return;
+      const mult = graze.severity === 'MODERATE' ? 0.72 : 0.28;
+      size = SHAKE_SIZE * mult * Math.min(1, graze.speed / 18) * left * left;
+      t = graze.age;
+    } else {
+      return;
+    }
     shake.set(Math.sin(t * 71) + Math.sin(t * 113 + 1), Math.sin(t * 89 + 2) + Math.sin(t * 131), Math.sin(t * 97 + 4)).multiplyScalar(size / 2);
     camera.position.add(shake);
   }
