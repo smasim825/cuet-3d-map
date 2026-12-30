@@ -7,6 +7,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { createColorGradingPass } from './components/postGrading.js';
+import { createMotionBlurPass } from './components/motionBlur.js';
 import { createCuetMainGate } from './components/CuetMainGate.js';
 import { createGateSurroundings } from './components/GateSurroundings.js';
 import { createCampus } from './components/campus/index.js';
@@ -174,6 +175,8 @@ gtaoPass.updatePdMaterial({
   samples: 4,
 });
 const atmosphericPass = createAtmosphericScatterPass(camera, sunDir, gtaoPass.depthTexture);
+// Streaks nearby ground during fast UAV flight; switched off otherwise
+const motionBlurPass = createMotionBlurPass(gtaoPass.depthTexture);
 // Selective HDR bloom: high threshold (> 1.0) isolates emissive lanterns & sun core only
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2)),
@@ -186,6 +189,7 @@ const colorGradingPass = createColorGradingPass();
 composer.addPass(renderPass);
 composer.addPass(gtaoPass);
 composer.addPass(atmosphericPass);
+composer.addPass(motionBlurPass);
 composer.addPass(bloomPass);
 composer.addPass(outputPass);
 composer.addPass(colorGradingPass);
@@ -339,6 +343,7 @@ window.addEventListener('resize', () => {
     gtaoPass.setSize(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
     bloomPass.setSize(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
     atmosphericPass.uniforms.tDepth.value = gtaoPass.depthTexture;
+    motionBlurPass.uniforms.tDepth.value = gtaoPass.depthTexture;
   }
 });
 
@@ -375,6 +380,7 @@ function animate() {
     // Attenuate AO at high bird's-eye altitudes so Map View stays crisp and bright
     gtaoPass.blendIntensity = 0.54 * THREE.MathUtils.clamp(1 - (camera.position.y - 80) / 220, 0.18, 1);
     atmosphericPass.update(camera);
+    motionBlurPass.update(camera, uav, dt);
     composer.render();
   } else {
     renderer.render(scene, camera);
@@ -393,6 +399,7 @@ if (import.meta.env.DEV) {
     composer,
     gtaoPass,
     atmosphericPass,
+    motionBlurPass,
     bloomPass,
     colorGradingPass,
     skyDome,

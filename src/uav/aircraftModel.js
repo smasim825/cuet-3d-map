@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { applyAircraftSurface } from './aircraftSurface.js';
 import aircraftUrl from '../../Full_Aircraft.glb?url';
 
 /**
@@ -23,6 +24,8 @@ export function loadAircraftModel({ modelScale = 1.0, wheelOffsetY = 0.212 } = {
         model.rotation.y = Math.PI;
         model.position.y = wheelOffsetY;
         model.scale.setScalar(modelScale);
+
+        applyAircraftSurface(model);
 
         let propNode = null;
         model.traverse((child) => {
