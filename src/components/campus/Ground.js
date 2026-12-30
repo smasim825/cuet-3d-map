@@ -3,6 +3,7 @@ import { boundary, incubator, paving, roads, water } from '../../data/campusLayo
 import { distanceToPath, smooth } from '../../data/geo.js';
 import { Part, box } from '../gateGeometry.js';
 import { flat, ribbon, run, walk } from './kit.js';
+import { createPondWater } from './PondWater.js';
 
 const MATERIAL = { asphalt: 'asphalt', concrete: 'concrete', brick: 'brickRoad', pavers: 'pavers', earth: 'earth', lawn: 'lawn', court: 'court' };
 // Overlapping surfaces sit a few centimetres apart so they never flicker.
@@ -14,7 +15,6 @@ export function createGround(materials) {
   for (const a of paving) p.add(MATERIAL[a.surface], flat(a.outline, LEVEL[a.surface] + (a.lift ?? 0)));
   for (const r of roads) p.add(MATERIAL[r.surface], ribbon(smooth(r.path, 6), LEVEL[r.surface]));
   for (const g of incubator.gardens) p.add('grass', flat(g.outline, 0.04));
-  for (const w of water) p.add('lake', flat(w.outline, 0.03));
 
   // earth verges beside the highway
   const highway = roads.find((r) => r.id === 'highway');
@@ -49,6 +49,7 @@ export function createGround(materials) {
   }
   const g = p.build();
   g.children.forEach((m) => { m.castShadow = false; });
+  for (const w of water) g.add(createPondWater(w.id, w.outline, 0.03));
 
   // lane dashes on the highway
   const w = walk(smooth(highway.path.map(([e, n]) => [e, n]), 6));

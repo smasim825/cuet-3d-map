@@ -23,7 +23,7 @@ export function rng(seed) {
 
 // ---------------------------------------------------------------- materials
 
-const foliageSunDir = new THREE.Vector3(-36, 13.5, 28).normalize();
+export const foliageSunDir = new THREE.Vector3(-36, 13.5, 28).normalize();
 /** Keep foliage golden-hour subsurface scattering synced with the sun direction. */
 export function setFoliageSunDirection(dir) {
   foliageSunDir.copy(dir).normalize();

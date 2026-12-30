@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { incubator, street } from '../../data/campusLayout.js';
 import { Part, box, outline, rod, slab } from '../gateGeometry.js';
 import { createFoliageMaterial, flat, grow, instances, move, place, plan, ringSlab, rng, run, sign, walk } from './kit.js';
+import { createPondWater } from './PondWater.js';
 
 // ---------------------------------------------------------------- octagonal pond
 
@@ -17,7 +18,6 @@ function createPond(materials) {
   const inner = octagon(width - 0.9);
   p.add('tile', ringSlab(outer, inner, 0, 0.6));
   p.add('redBrick', ringSlab(octagon(width + 0.12), octagon(width - 1), 0.6, 0.72));
-  p.add('water', flat(octagon(width - 0.8), 0.3));
   // steel handrail set into the coping, in eight straight lengths
   const rail = octagon(width - 0.5);
   for (let i = 0; i < 8; i++) {
@@ -26,7 +26,9 @@ function createPond(materials) {
     p.add('steel', rod(at(0.06, 1.12), at(0.94, 1.12), 0.032), rod(at(0.06, 0.95), at(0.94, 0.95), 0.02));
     for (const t of [0.1, 0.5, 0.9]) p.add('steel', rod(at(t, 0.7), at(t, 1.12), 0.024));
   }
-  return place(p.build(), centre);
+  const pond = p.build();
+  pond.add(createPondWater('octagonalPond', octagon(width - 0.8), 0.3, { reach: 2.4, foam: 0.14, ripple: 0.2 }));
+  return place(pond, centre);
 }
 
 // ---------------------------------------------------------------- gatehouse
