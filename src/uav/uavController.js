@@ -4,6 +4,7 @@ import { createControlInput } from './controlInput.js';
 import { loadAircraftModel } from './aircraftModel.js';
 import { createFlightPhysics } from './flightPhysics.js';
 import { createFlightHud } from './flightHud.js';
+import { createRaceMode } from './raceMode.js';
 import { groundHeight } from '../data/ground.js';
 
 const SHAKE_TIME = 0.7; // seconds
@@ -24,6 +25,7 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
   scene.add(model.root);
 
   const physics = createFlightPhysics(config);
+  const race = createRaceMode({ scene, spawn: config.spawn });
   const hud = createFlightHud({
     initialRacingAltitude: config.racingAltitudeEnabled,
     initialFullSpeed: config.fullSpeedEnabled,
@@ -31,6 +33,9 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
     onToggleRacingAltitude: (enabled) => physics.setRacingAltitude(enabled),
     onToggleFullSpeed: (enabled) => physics.setFullSpeed(enabled),
     onToggleHarderCollisions: (enabled) => physics.setHarderCollisions(enabled),
+    onStartRace: () => startRace(),
+    onRestartRace: () => restartRace(),
+    onStopRace: () => stopRace(),
   });
 
   const input = createControlInput({
@@ -39,6 +44,7 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
       const collided = physics.state.collision;
       physics.reset();
       input.resetThrottle();
+      if (race.isActive()) race.resetRun();
       if (collided) {
         // straight back to the runway, without flying the camera across the campus
         shake.set(0, 0, 0);
@@ -180,14 +186,51 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
       } else {
         updateChaseCamera(1.0);
       }
-      hud.update(physics.state, config, cameraMode);
+      hud.update(physics.state, config, cameraMode, race.getState());
     } else {
+      race.stop();
       input.setEnabled(false);
       hud.setVisible(false);
       camera.up.set(0, 1, 0);
       controls.target.copy(physics.state.position).add(new THREE.Vector3(0, 0.4, 0));
       controls.enabled = true;
     }
+  }
+
+  function startRace() {
+    physics.reset();
+    input.resetThrottle();
+    shake.set(0, 0, 0);
+    race.start();
+    if (!active) {
+      setActive(true);
+    } else {
+      syncModelTransform();
+      if (cameraMode === 'FPV') updateFpvCamera();
+      else updateChaseCamera(1.0);
+      hud.update(physics.state, config, cameraMode, race.getState());
+    }
+  }
+
+  function restartRace() {
+    physics.reset();
+    input.resetThrottle();
+    shake.set(0, 0, 0);
+    race.resetRun();
+    syncModelTransform();
+    if (cameraMode === 'FPV') updateFpvCamera();
+    else updateChaseCamera(1.0);
+    hud.update(physics.state, config, cameraMode, race.getState());
+  }
+
+  function stopRace() {
+    race.stop();
+    hud.update(physics.state, config, cameraMode, race.getState());
+  }
+
+  function toggleRace() {
+    if (race.isActive()) stopRace();
+    else startRace();
   }
 
   function toggle() {
@@ -198,6 +241,7 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
     if (active) {
       const c = input.sample(dt);
       physics.update(c, dt);
+      race.update(physics.state, c, dt);
       if (physics.state.flightState === 'CRASHED') {
         input.resetThrottle();
       }
@@ -212,7 +256,7 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
         updateChaseCamera(dt);
       }
       shakeCamera();
-      hud.update(physics.state, config, cameraMode);
+      hud.update(physics.state, config, cameraMode, race.getState());
     } else {
       syncModelTransform();
     }
@@ -225,9 +269,15 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
     physics,
     input,
     hud,
+    race,
     isActive: () => active,
+    isRaceActive: () => race.isActive(),
     getCameraMode: () => cameraMode,
     setActive,
+    startRace,
+    restartRace,
+    stopRace,
+    toggleRace,
     toggle,
     update,
     getShadowTarget: () => physics.state.position,

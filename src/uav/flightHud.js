@@ -26,6 +26,9 @@ export function createFlightHud({
   onToggleRacingAltitude = () => {},
   onToggleFullSpeed = () => {},
   onToggleHarderCollisions = () => {},
+  onStartRace = () => {},
+  onRestartRace = () => {},
+  onStopRace = () => {},
 } = {}) {
   const root = document.createElement('div');
   root.id = 'uav-flight-hud';
@@ -153,6 +156,12 @@ export function createFlightHud({
       <div style="display:flex;justify-content:space-between;"><span style="opacity:0.65;">BRAKE</span><strong data-brk>0%</strong></div>
       <div style="display:flex;justify-content:space-between;grid-column:1 / -1;"><span style="opacity:0.65;">TD V/S</span><strong data-tdvs>&mdash;</strong></div>
       <div style="display:flex;justify-content:space-between;grid-column:1 / -1;"><span style="opacity:0.65;">RESULT</span><strong data-res>&mdash;</strong></div>
+      <div style="display:flex;justify-content:space-between;grid-column:1 / -1;"><span style="opacity:0.65;">POS</span><strong data-pos style="font-variant-numeric:tabular-nums;">X: 0.0  Z: 0.0  HDG: 0&deg;</strong></div>
+    </div>
+    <div style="display:flex;gap:6px;margin-bottom:7px;pointer-events:auto;">
+      <button type="button" data-mark-pt style="flex:1;padding:3px 6px;border-radius:6px;border:1px solid rgba(255,255,255,0.18);background:rgba(56,189,248,0.18);color:#e0f2fe;font:inherit;font-size:10.5px;cursor:pointer;">Mark Pt</button>
+      <button type="button" data-copy-pts style="flex:1;padding:3px 6px;border-radius:6px;border:1px solid rgba(255,255,255,0.18);background:rgba(52,211,153,0.18);color:#d1fae5;font:inherit;font-size:10.5px;cursor:pointer;">Copy (0)</button>
+      <button type="button" data-clear-pts style="padding:3px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.18);background:rgba(248,113,113,0.14);color:#fee2e2;font:inherit;font-size:10.5px;cursor:pointer;">Clear</button>
     </div>
     <label style="display:flex;align-items:center;gap:7px;margin-bottom:7px;font-size:11px;pointer-events:auto;cursor:pointer;user-select:none;opacity:0.9;">
       <input type="checkbox" data-racing-alt ${initialRacingAltitude ? 'checked' : ''} style="cursor:pointer;accent-color:#f59e0b;"/>
@@ -202,10 +211,61 @@ export function createFlightHud({
         <span>Harder Collisions</span>
       </label>
     </div>
+    <button type="button" data-race-toggle style="width:100%;margin-top:9px;padding:6px 10px;border-radius:7px;border:1px solid rgba(34,211,238,0.45);background:rgba(14,116,144,0.42);color:#ecfeff;font:inherit;font-size:11.5px;font-weight:700;letter-spacing:0.04em;cursor:pointer;">Start Race</button>
   `;
 
-  root.append(topPill, banner, reticle, panel, limitsPanel);
+  // Top-left Race Progression & Timer box (matches screenshot layout)
+  const racePanel = document.createElement('div');
+  racePanel.style.cssText = [
+    'position:fixed',
+    'top:84px',
+    'left:16px',
+    'width:214px',
+    'padding:10px 13px',
+    'border-radius:12px',
+    'background:rgba(15,23,42,0.82)',
+    'backdrop-filter:blur(8px)',
+    'border:1px solid rgba(34,211,238,0.3)',
+    'color:#f8fafc',
+    'display:none',
+    'pointer-events:auto',
+    'box-shadow:0 8px 24px rgba(0,0,0,0.32)',
+  ].join(';');
+  racePanel.innerHTML = `
+    <div style="font-size:10px;font-weight:700;letter-spacing:0.08em;color:#facc15;margin-bottom:3px;">RACE PROGRESSION</div>
+    <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:4px;">
+      <strong data-race-pct style="font-size:22px;line-height:1.1;font-variant-numeric:tabular-nums;">0%</strong>
+      <span data-race-count style="font-size:12px;color:#67e8f9;font-weight:700;font-variant-numeric:tabular-nums;">0 / 15</span>
+    </div>
+    <div data-race-time style="font-size:21px;font-weight:700;letter-spacing:0.03em;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,0.32);text-align:center;font-variant-numeric:tabular-nums;margin-bottom:5px;">00:00.000</div>
+    <div data-race-sub style="font-size:10px;opacity:0.82;text-align:center;margin-bottom:7px;letter-spacing:0.03em;">PRESS W TO START</div>
+    <div style="display:flex;gap:6px;">
+      <button type="button" data-race-restart style="flex:1;padding:4px 6px;border-radius:6px;border:1px solid rgba(255,255,255,0.18);background:rgba(56,189,248,0.2);color:#e0f2fe;font:inherit;font-size:10.5px;cursor:pointer;">Restart</button>
+      <button type="button" data-race-exit style="flex:1;padding:4px 6px;border-radius:6px;border:1px solid rgba(248,113,113,0.32);background:rgba(248,113,113,0.16);color:#fee2e2;font:inherit;font-size:10.5px;cursor:pointer;">Exit Race</button>
+    </div>
+  `;
+
+  root.append(topPill, banner, reticle, panel, limitsPanel, racePanel);
   document.body.appendChild(root);
+
+  const raceToggleBtn = limitsPanel.querySelector('[data-race-toggle]');
+  const raceRestartBtn = racePanel.querySelector('[data-race-restart]');
+  const raceExitBtn = racePanel.querySelector('[data-race-exit]');
+  let raceActiveNow = false;
+
+  raceToggleBtn.addEventListener('click', (e) => {
+    if (raceActiveNow) onStopRace();
+    else onStartRace();
+    e.target.blur();
+  });
+  raceRestartBtn.addEventListener('click', (e) => {
+    onRestartRace();
+    e.target.blur();
+  });
+  raceExitBtn.addEventListener('click', (e) => {
+    onStopRace();
+    e.target.blur();
+  });
 
   const racingCheckbox = panel.querySelector('[data-racing-alt]');
   const masterLimitsCheckbox = limitsPanel.querySelector('[data-remove-limits]');
@@ -264,6 +324,47 @@ export function createFlightHud({
     e.target.blur();
   });
 
+  const markBtn = panel.querySelector('[data-mark-pt]');
+  const copyBtn = panel.querySelector('[data-copy-pts]');
+  const clearBtn = panel.querySelector('[data-clear-pts]');
+  const markedPoints = [];
+  const lastCoords = { x: 0, z: 0, hdg: 0 };
+  let copyResetTimer = null;
+
+  function updateCopyLabel() {
+    copyBtn.textContent = `Copy (${markedPoints.length})`;
+  }
+
+  markBtn.addEventListener('click', (e) => {
+    markedPoints.push({
+      x: Number(lastCoords.x.toFixed(1)),
+      z: Number(lastCoords.z.toFixed(1)),
+      hdg: lastCoords.hdg,
+    });
+    updateCopyLabel();
+    e.target.blur();
+  });
+
+  copyBtn.addEventListener('click', (e) => {
+    const text = markedPoints
+      .map((p, i) => `#${i + 1}: X=${p.x.toFixed(1)}, Z=${p.z.toFixed(1)}, HDG=${p.hdg}°`)
+      .join('\n');
+    if (text && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    clearTimeout(copyResetTimer);
+    copyBtn.textContent = markedPoints.length ? 'Copied!' : 'Copy (0)';
+    copyResetTimer = setTimeout(updateCopyLabel, 1200);
+    e.target.blur();
+  });
+
+  clearBtn.addEventListener('click', (e) => {
+    markedPoints.length = 0;
+    clearTimeout(copyResetTimer);
+    updateCopyLabel();
+    e.target.blur();
+  });
+
   const el = {
     spd: panel.querySelector('[data-spd]'),
     spdFill: panel.querySelector('[data-spd-fill]'),
@@ -279,6 +380,11 @@ export function createFlightHud({
     brk: panel.querySelector('[data-brk]'),
     tdvs: panel.querySelector('[data-tdvs]'),
     res: panel.querySelector('[data-res]'),
+    pos: panel.querySelector('[data-pos]'),
+    racePct: racePanel.querySelector('[data-race-pct]'),
+    raceCount: racePanel.querySelector('[data-race-count]'),
+    raceTime: racePanel.querySelector('[data-race-time]'),
+    raceSub: racePanel.querySelector('[data-race-sub]'),
     bannerTitle: banner.querySelector('[data-banner-title]'),
     bannerSub: banner.querySelector('[data-banner-sub]'),
   };
@@ -287,7 +393,7 @@ export function createFlightHud({
     root.style.display = visible ? 'block' : 'none';
   }
 
-  function update(state, config, cameraMode) {
+  function update(state, config, cameraMode, raceState = null) {
     const color = STATE_COLORS[state.flightState] ?? '#e2e8f0';
     stateBadge.textContent = state.paused ? `${state.flightState} · PAUSED` : state.flightState;
     stateBadge.style.color = color;
@@ -338,6 +444,13 @@ export function createFlightHud({
         ? '—'
         : `${state.touchdownVs.toFixed(2)} m/s`;
     el.res.textContent = state.landingResult || '—';
+    const x = state.position.x;
+    const z = state.position.z;
+    const hdg = ((Math.round(THREE.MathUtils.radToDeg(state.heading)) % 360) + 360) % 360;
+    lastCoords.x = x;
+    lastCoords.z = z;
+    lastCoords.hdg = hdg;
+    el.pos.textContent = `X: ${x.toFixed(1)}  Z: ${z.toFixed(1)}  HDG: ${hdg}°`;
     const resultColor =
       state.landingResult === 'SUCCESSFUL LANDING'
         ? '#4ade80'
@@ -352,7 +465,32 @@ export function createFlightHud({
                 : '#f1f5f9';
     el.res.style.color = resultColor;
 
-    // Touchdown / grazing notification banner
+    // Race progression panel & Start/Exit toggle sync
+    raceActiveNow = Boolean(raceState?.active);
+    raceToggleBtn.textContent = raceActiveNow ? 'Exit Race' : 'Start Race';
+    if (raceActiveNow) {
+      racePanel.style.display = 'block';
+      el.racePct.textContent = `${raceState.progressPct}%`;
+      el.raceCount.textContent = `${raceState.currentRing} / ${raceState.totalRings}`;
+      el.raceTime.textContent = raceState.formattedTime;
+      if (raceState.status === 'READY') {
+        el.raceSub.textContent = raceState.formattedBest
+          ? `PRESS W · BEST ${raceState.formattedBest}`
+          : 'PRESS W TO START';
+      } else if (raceState.status === 'FINISHED') {
+        el.raceSub.textContent = raceState.formattedBest
+          ? `FINISHED · BEST ${raceState.formattedBest}`
+          : 'RACE COMPLETE!';
+      } else {
+        el.raceSub.textContent = raceState.formattedBest
+          ? `NEXT #${raceState.currentRing + 1} · BEST ${raceState.formattedBest}`
+          : `NEXT: RING #${raceState.currentRing + 1}`;
+      }
+    } else {
+      racePanel.style.display = 'none';
+    }
+
+    // Touchdown / grazing / race notification banner
     if (state.landingResult && state.notificationTimer > 0) {
       banner.style.display = 'block';
       el.bannerTitle.textContent = state.collision ? 'COLLISION — Press R to Reset' : state.landingResult;
@@ -361,6 +499,14 @@ export function createFlightHud({
         state.landingResult === 'CRASHED'
           ? `${state.landingReason} — Press R to reset`
           : state.landingReason;
+    } else if (raceActiveNow && raceState.toastText && raceState.toastTimer > 0) {
+      banner.style.display = 'block';
+      el.bannerTitle.textContent = raceState.toastText;
+      el.bannerTitle.style.color = raceState.status === 'FINISHED' ? '#facc15' : '#22d3ee';
+      el.bannerSub.textContent =
+        raceState.status === 'FINISHED' && raceState.formattedBest
+          ? `Best time: ${raceState.formattedBest}`
+          : '';
     } else {
       banner.style.display = 'none';
     }

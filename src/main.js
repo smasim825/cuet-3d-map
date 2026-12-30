@@ -237,6 +237,10 @@ if (navBar) {
   const uavBtn = navBar.lastElementChild.cloneNode();
   uavBtn.textContent = 'Fly UAV (U)';
   uavBtn.addEventListener('click', () => uav.toggle());
+  const raceBtn = navBar.lastElementChild.cloneNode();
+  raceBtn.textContent = 'Start Race';
+  raceBtn.addEventListener('click', () => uav.startRace());
+  navBar.insertBefore(raceBtn, navBar.firstElementChild);
   navBar.insertBefore(uavBtn, navBar.firstElementChild);
 }
 window.addEventListener('keydown', (e) => {
