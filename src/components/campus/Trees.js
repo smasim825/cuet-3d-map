@@ -50,6 +50,54 @@ function crownGeometry(detail = 2) {
   return g;
 }
 
+// Crowns become simpler with distance, at sizes where the outline barely changes.
+const CELL = 100; // metres; each square of trees is skipped when out of view
+const NEAR = 230;
+const FAR = 480;
+const MARGIN = 12; // keeps a crown from flickering between two shapes
+const woods = [];
+let shapes;
+
+/** Adds trees as instanced squares. `finest` is the crown detail close up. */
+function addWood(g, name, trunkGeometry, timber, leaf, finest, trunks, crowns, tints) {
+  shapes ??= [0, 1, 2].map(crownGeometry);
+  const cells = new Map();
+  const cellOf = ({ elements: e }) => {
+    const key = `${Math.floor(e[12] / CELL)},${Math.floor(e[14] / CELL)}`;
+    if (!cells.has(key)) cells.set(key, { trunks: [], crowns: [], tints: [] });
+    return cells.get(key);
+  };
+  trunks.forEach((m) => cellOf(m).trunks.push(m));
+  crowns.forEach((m, i) => {
+    const cell = cellOf(m);
+    cell.crowns.push(m);
+    cell.tints.push(tints[i]);
+  });
+  for (const [key, cell] of cells) {
+    if (cell.trunks.length) g.add(instances(`${name}:trunks:${key}`, trunkGeometry, timber, cell.trunks));
+    if (!cell.crowns.length) continue;
+    const leaves = instances(`${name}:crowns:${key}`, shapes[finest], leaf, cell.crowns);
+    cell.tints.forEach((c, i) => leaves.setColorAt(i, c));
+    leaves.computeBoundingSphere();
+    woods.push({ leaves, finest, level: finest });
+    g.add(leaves);
+  }
+}
+
+/** Picks the crown shape of each square of trees; call once per frame. */
+export function updateTreeDetail(camera) {
+  for (const wood of woods) {
+    const { center, radius } = wood.leaves.boundingSphere;
+    const d = camera.position.distanceTo(center) - radius;
+    const pick = (away) => (away < NEAR ? 2 : away < FAR ? 1 : 0);
+    let level = Math.min(wood.finest, pick(d));
+    if (level > wood.level) level = Math.max(wood.level, Math.min(wood.finest, pick(d + MARGIN)));
+    if (level === wood.level) continue;
+    wood.level = level;
+    wood.leaves.geometry = shapes[level];
+  }
+}
+
 /** One tapering limb between two scene points, as a scaled trunk. */
 function limb(a, b, radius) {
   const d = b.clone().sub(a);
@@ -123,30 +171,21 @@ export function createTrees(materials) {
 
   const g = new THREE.Group();
   g.name = 'trees';
-  const leaves = instances('crowns', crownGeometry(), createFoliageMaterial(), crowns);
-  tints.forEach((c, i) => leaves.setColorAt(i, c));
-  g.add(instances('trunks', new THREE.CylinderGeometry(0.16, 0.26, 1, 7), materials.timber, trunks), leaves);
+  addWood(g, 'south', new THREE.CylinderGeometry(0.16, 0.26, 1, 7), materials.timber, createFoliageMaterial(), 2, trunks, crowns, tints);
   return g;
 }
 
 /**
- * Trees of the north and east campus. Each wood is its own pair of instanced
- * meshes with coarser crowns, so woods outside the view are skipped.
+ * Trees of the north and east campus. The woods have coarser crowns than the
+ * single trees along the roads.
  */
 export function createNorthTrees(materials) {
   const g = new THREE.Group();
   g.name = 'northTrees';
-  const crown = crownGeometry(1);
-  const fine = crownGeometry(2);
   const trunk = new THREE.CylinderGeometry(0.16, 0.26, 1, 6);
   const leaf = createFoliageMaterial();
   const o = new THREE.Object3D();
-  const emit = (name, geometry, trunks, crowns, tints) => {
-    if (!crowns.length) return;
-    const leaves = instances(`${name}:crowns`, geometry, leaf, crowns);
-    tints.forEach((c, i) => leaves.setColorAt(i, c));
-    g.add(instances(`${name}:trunks`, trunk, materials.timber, trunks), leaves);
-  };
+  const emit = (name, detail, ...lists) => addWood(g, name, trunk, materials.timber, leaf, detail, ...lists);
   const tree = (p, size, shade, trunks, crowns, tints) => {
     const h = 5.2 * size;
     o.rotation.set(0, 0, 0);
@@ -163,24 +202,24 @@ export function createNorthTrees(materials) {
       tints.push(new THREE.Color().setHSL(0.25 + shade * 0.07, 0.45, 0.3 + ((shade * 7) % 1) * 0.12));
     }
   };
-  northCanopy.forEach(({ id, outline, spacing }, k) => {
+  const canopyLists = [[], [], []];
+  northCanopy.forEach(({ outline, spacing }, k) => {
     const r = rng(4000 + k * 37);
-    const lists = [[], [], []];
     const [es, ns] = [outline.map((p) => p[0]), outline.map((p) => p[1])];
     for (let e = Math.min(...es); e < Math.max(...es); e += spacing) {
       for (let n = Math.min(...ns); n < Math.max(...ns); n += spacing) {
         const p = [e + r() * spacing * 0.8, n + r() * spacing * 0.8];
         const size = (0.8 + r() * 0.5) * Math.min(1.5, spacing / 7.5);
         const shade = r();
-        if (inside(p, outline) && clear(p)) tree(p, size, shade, ...lists);
+        if (inside(p, outline) && clear(p)) tree(p, size, shade, ...canopyLists);
       }
     }
-    emit(id, crown, ...lists);
   });
+  emit('north', 1, ...canopyLists);
   const r = rng(4999);
   const lists = [[], [], []];
   for (const [e, n, size] of northRowTrees.at) tree([e, n], size, r(), ...lists);
   for (const t of northLargeTrees) addSpreadingTree(t, r, ...lists);
-  emit('northSpecimens', fine, ...lists);
+  emit('northSpecimens', 2, ...lists);
   return g;
 }

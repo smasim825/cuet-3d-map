@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { applyAircraftSurface } from './aircraftSurface.js';
+import { applyAircraftSurface, surfaceKey } from './aircraftSurface.js';
+import { batchStatic } from '../components/staticBatch.js';
 import aircraftUrl from '../../Full_Aircraft.glb?url';
 
 /**
@@ -56,6 +57,8 @@ export function loadAircraftModel({ modelScale = 1.0, wheelOffsetY = 0.212 } = {
           propNode.position.sub(localCenter);
         }
 
+        // one mesh per finish and colour instead of 170 parts; the propeller still turns
+        batchStatic(model, { cell: Infinity, keep: (m) => m === propNode || m.parent === propNode, materialKey: surfaceKey });
         root.add(model);
         resolve(root);
       },

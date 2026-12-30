@@ -77,3 +77,6 @@ export function applyAircraftSurface(model) {
     }
   });
 }
+
+/** Materials with the same key look the same. */
+export const surfaceKey = (m) => [m.color.getHexString(), m.emissive.getHexString(), m.roughness, m.metalness, m.envMapIntensity, m.side, m.opacity, m.userData.finish?.toArray()].join();

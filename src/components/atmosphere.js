@@ -27,7 +27,8 @@ export function createSkyDome(sunDir, horizonHex = 0xe4c7a4) {
       varying vec3 vWorldDir;
       void main() {
         vWorldDir = position;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        // on the far plane: drawn last, only where nothing covers it
+        gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww;
       }
     `,
     fragmentShader: /* glsl */ `
@@ -113,7 +114,7 @@ export function createSkyDome(sunDir, horizonHex = 0xe4c7a4) {
   dome.frustumCulled = false;
   dome.castShadow = false;
   dome.receiveShadow = false;
-  dome.renderOrder = -1;
+  dome.renderOrder = 1;
   return dome;
 }
 
@@ -122,6 +123,9 @@ const AtmosphericScatterShader = {
   uniforms: {
     tDiffuse: { value: null },
     tDepth: { value: null },
+    tOcclusion: { value: null }, // half size
+    tSurfaces: { value: null }, // half size, depth in w
+    occlusion: { value: 1 },
     cameraProjectionMatrixInverse: { value: new THREE.Matrix4() },
     cameraWorldMatrix: { value: new THREE.Matrix4() },
     sunDir: { value: new THREE.Vector3(0, 1, 0) },
@@ -139,7 +143,10 @@ const AtmosphericScatterShader = {
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform sampler2D tDepth;
+    uniform highp sampler2D tDepth;
+    uniform sampler2D tOcclusion;
+    uniform highp sampler2D tSurfaces;
+    uniform float occlusion;
     uniform mat4 cameraProjectionMatrixInverse;
     uniform mat4 cameraWorldMatrix;
     uniform vec3 sunDir;
@@ -159,12 +166,33 @@ const AtmosphericScatterShader = {
       return view.xyz / max(view.w, 1e-5);
     }
 
+    // Enlarges the half-size occlusion, using only neighbours on the same surface
+    float occlusionAt(float viewZ) {
+      vec2 at = (gl_FragCoord.xy - 0.5) * 0.5;
+      ivec2 corner = ivec2(floor(at));
+      vec2 f = at - vec2(corner);
+      ivec2 last = textureSize(tOcclusion, 0) - 1;
+      float sum = 0.0;
+      float total = 0.0;
+      for (int i = 0; i < 4; i++) {
+        ivec2 o = ivec2(i & 1, i >> 1);
+        ivec2 p = min(corner + o, last);
+        float z = reconstructViewPos(vec2(0.5), texelFetch(tSurfaces, p, 0).w).z;
+        vec2 b = mix(1.0 - f, f, vec2(o));
+        float w = (b.x * b.y + 0.001) / (0.004 + abs(z / viewZ - 1.0));
+        sum += texelFetch(tOcclusion, p, 0).r * w;
+        total += w;
+      }
+      return sum / total;
+    }
+
     void main() {
       vec4 base = texture2D(tDiffuse, vUv);
       vec3 color = base.rgb;
 
       float fragDepth = texture2D(tDepth, vUv).x;
       vec3 viewPos = reconstructViewPos(vUv, fragDepth);
+      if (fragDepth < 1.0) color *= mix(1.0, occlusionAt(viewPos.z), occlusion);
       float dist = length(viewPos);
       vec3 worldDir = normalize((cameraWorldMatrix * vec4(viewPos, 0.0)).xyz);
 
@@ -186,7 +214,7 @@ const AtmosphericScatterShader = {
 
         for (int i = 0; i < 8; i++) {
           vec2 clamped = clamp(sampleUv, 0.0, 1.0);
-          float d = texture2D(tDepth, clamped).x;
+          float d = texture2D(tSurfaces, clamped).w;
           float isSky = step(0.999, d);
           if (isSky < 0.5) {
             float sampleDist = length(reconstructViewPos(clamped, d));
@@ -210,19 +238,24 @@ const AtmosphericScatterShader = {
 };
 
 /**
- * Post-processing pass reusing GTAOPass's depth buffer for subtle Mie aerial
- * haze and lightweight crepuscular sun-shaft scattering.
+ * Joins the scene with its ambient occlusion, then adds subtle Mie aerial haze and
+ * lightweight crepuscular sun shafts, all in one full-size pass.
  */
-export function createAtmosphericScatterPass(camera, sunDir, depthTexture) {
+export function createAtmosphericScatterPass(camera, sunDir, scenePass, occlusionPass) {
   const pass = new ShaderPass(AtmosphericScatterShader);
   const normSun = sunDir.clone().normalize();
-  pass.uniforms.tDepth.value = depthTexture;
+  pass.uniforms.tDepth.value = scenePass.target.depthTexture;
+  pass.uniforms.tOcclusion.value = occlusionPass.pdRenderTarget.texture;
+  pass.uniforms.tSurfaces.value = occlusionPass.normalRenderTarget.texture;
+  // reads the scene itself, not the composer's copy
+  pass.render = (renderer, writeBuffer) => ShaderPass.prototype.render.call(pass, renderer, writeBuffer, scenePass.target);
   pass.uniforms.sunDir.value.copy(normSun);
 
   const forward = new THREE.Vector3();
   const sunWorld = new THREE.Vector3();
 
   pass.update = (cam) => {
+    pass.uniforms.occlusion.value = occlusionPass.blendIntensity;
     cam.updateMatrixWorld();
     cam.getWorldDirection(forward);
     sunWorld.copy(cam.position).addScaledVector(normSun, 1000).project(cam);

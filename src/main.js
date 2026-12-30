@@ -2,15 +2,15 @@ import './style.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { createColorGradingPass } from './components/postGrading.js';
+import { HalfResOcclusionPass, ScenePass } from './components/scenePasses.js';
+import { createGradedOutputPass } from './components/postGrading.js';
 import { createMotionBlurPass } from './components/motionBlur.js';
 import { createCuetMainGate } from './components/CuetMainGate.js';
 import { createGateSurroundings } from './components/GateSurroundings.js';
 import { createCampus } from './components/campus/index.js';
+import { updateTreeDetail } from './components/campus/Trees.js';
+import { batchStatic, freeze } from './components/staticBatch.js';
 import { hillHeightAt, loadOuterHills } from './components/OuterHills.js';
 import { createClouds } from './components/Clouds.js';
 import { createSkyDome, createAtmosphericScatterPass } from './components/atmosphere.js';
@@ -149,15 +149,15 @@ let postFxEnabled = false;
 const renderTarget = new THREE.WebGLRenderTarget(
   window.innerWidth,
   window.innerHeight,
-  { type: THREE.HalfFloatType }
+  { type: THREE.HalfFloatType, depthBuffer: false }
 );
 const composer = new EffectComposer(renderer, renderTarget);
 composer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 composer.setSize(window.innerWidth, window.innerHeight);
 
-const renderPass = new RenderPass(scene, camera);
-const gtaoPass = new GTAOPass(scene, camera, Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
-gtaoPass.output = GTAOPass.OUTPUT.Default;
+// The composer gives every pass its size; the occlusion pass halves its own.
+const scenePass = new ScenePass(scene, camera);
+const gtaoPass = new HalfResOcclusionPass(scenePass);
 gtaoPass.blendIntensity = 0.54;
 gtaoPass.updateGtaoMaterial({
   radius: 2.0,
@@ -174,9 +174,9 @@ gtaoPass.updatePdMaterial({
   radius: 4,
   samples: 4,
 });
-const atmosphericPass = createAtmosphericScatterPass(camera, sunDir, gtaoPass.depthTexture);
+const atmosphericPass = createAtmosphericScatterPass(camera, sunDir, scenePass, gtaoPass);
 // Streaks nearby ground during fast UAV flight; switched off otherwise
-const motionBlurPass = createMotionBlurPass(gtaoPass.depthTexture);
+const motionBlurPass = createMotionBlurPass(scenePass.target.depthTexture);
 // Selective HDR bloom: high threshold (> 1.0) isolates emissive lanterns & sun core only
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2)),
@@ -184,15 +184,13 @@ const bloomPass = new UnrealBloomPass(
   0.45,
   1.08
 );
-const outputPass = new OutputPass();
-const colorGradingPass = createColorGradingPass();
-composer.addPass(renderPass);
+const outputPass = createGradedOutputPass();
+composer.addPass(scenePass);
 composer.addPass(gtaoPass);
 composer.addPass(atmosphericPass);
 composer.addPass(motionBlurPass);
 composer.addPass(bloomPass);
 composer.addPass(outputPass);
-composer.addPass(colorGradingPass);
 
 const fpp = createFppVisitMode({
   camera,
@@ -324,7 +322,13 @@ gateSite.scale.setScalar(scale);
 const stand = toScene(front);
 gateSite.position.set(stand.x, 0, stand.z);
 gateSite.rotation.y = yaw(gateLayout.yaw);
-scene.add(gateSite, createGateSurroundings(), createCampus());
+const campus = createCampus();
+scene.add(gateSite, createGateSurroundings(), campus);
+// Bake still meshes that share a material into far fewer draw calls.
+for (const site of [gateSite, campus]) {
+  batchStatic(site);
+  freeze(site);
+}
 
 const clouds = createClouds(sunDir);
 scene.add(clouds);
@@ -338,13 +342,8 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  if (postFxEnabled) {
-    composer.setSize(window.innerWidth, window.innerHeight);
-    gtaoPass.setSize(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
-    bloomPass.setSize(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
-    atmosphericPass.uniforms.tDepth.value = gtaoPass.depthTexture;
-    motionBlurPass.uniforms.tDepth.value = gtaoPass.depthTexture;
-  }
+  // also while Post-FX is off, so that turning it on after a resize fits the window
+  composer.setSize(window.innerWidth, window.innerHeight);
 });
 
 const clock = new THREE.Clock();
@@ -374,6 +373,7 @@ function animate() {
   // Keep sky dome centered on camera and soften fog at high Map View altitudes
   skyDome.position.copy(camera.position);
   clouds.update(camera);
+  updateTreeDetail(camera);
   const altFactor = THREE.MathUtils.clamp((camera.position.y - 60) / 300, 0, 1);
   scene.fog.density = THREE.MathUtils.lerp(BASE_FOG_DENSITY, 0.00038, altFactor);
   if (postFxEnabled) {
@@ -401,7 +401,8 @@ if (import.meta.env.DEV) {
     atmosphericPass,
     motionBlurPass,
     bloomPass,
-    colorGradingPass,
+    scenePass,
+    updateTreeDetail,
     skyDome,
     sunLight,
     hemiLight,
