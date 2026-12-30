@@ -10,6 +10,7 @@ import { createColorGradingPass } from './components/postGrading.js';
 import { createCuetMainGate } from './components/CuetMainGate.js';
 import { createGateSurroundings } from './components/GateSurroundings.js';
 import { createCampus } from './components/campus/index.js';
+import { hillHeightAt, loadOuterHills } from './components/OuterHills.js';
 import { createSkyDome, createAtmosphericScatterPass } from './components/atmosphere.js';
 import { createFppVisitMode } from './components/FppVisitMode.js';
 import { createUavController } from './uav/uavController.js';
@@ -320,6 +321,11 @@ gateSite.position.set(stand.x, 0, stand.z);
 gateSite.rotation.y = yaw(gateLayout.yaw);
 scene.add(gateSite, createGateSurroundings(), createCampus());
 
+// The hills arrive after the campus, which works without them.
+loadOuterHills(sunDir)
+  .then((hills) => scene.add(hills))
+  .catch((err) => console.warn('Outer hills not loaded:', err));
+
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -342,8 +348,9 @@ function animate() {
       fpp.update(dt);
     } else {
       controls.update();
-      if (camera.position.y < 0.6) {
-        camera.position.y = 0.6;
+      const floor = 0.6 + hillHeightAt(camera.position.x, camera.position.z);
+      if (camera.position.y < floor) {
+        camera.position.y = floor;
         camera.lookAt(controls.target);
       }
     }
