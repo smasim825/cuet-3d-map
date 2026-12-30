@@ -202,7 +202,7 @@ export function createFlightHud({
     camBadge.textContent = `CAM: ${cameraMode}`;
     if (state.flightState === 'CRASHED') {
       alertSpan.style.display = 'inline';
-      alertSpan.textContent = 'Press R to reset';
+      alertSpan.textContent = state.collision ? 'COLLISION' : 'Press R to reset';
     } else if (state.flightState !== 'GROUND' && state.airspeed < config.stallSpeed) {
       alertSpan.style.display = 'inline';
       alertSpan.textContent = 'STALL';
@@ -249,14 +249,14 @@ export function createFlightHud({
         ? '#4ade80'
         : state.landingResult === 'HARD LANDING'
           ? '#fbbf24'
-          : state.landingResult === 'CRASHED'
+          : state.landingResult === 'CRASHED' || state.landingResult === 'COLLISION'
             ? '#f87171'
             : '#f1f5f9';
 
     // Touchdown notification banner
     if (state.landingResult && state.notificationTimer > 0) {
       banner.style.display = 'block';
-      el.bannerTitle.textContent = state.landingResult;
+      el.bannerTitle.textContent = state.collision ? 'COLLISION — Press R to Reset' : state.landingResult;
       el.bannerTitle.style.color =
         state.landingResult === 'SUCCESSFUL LANDING'
           ? '#4ade80'

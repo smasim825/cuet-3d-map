@@ -6,6 +6,9 @@ import { createFlightPhysics } from './flightPhysics.js';
 import { createFlightHud } from './flightHud.js';
 import { groundHeight } from '../data/ground.js';
 
+const SHAKE_TIME = 0.7; // seconds
+const SHAKE_SIZE = 0.22; // metres at full speed
+
 /**
  * Orchestrates the UAV model, unified control input, fixed-timestep physics,
  * Chase / FPV nose cameras (C toggle), and full Flight HUD.
@@ -29,8 +32,15 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
   const input = createControlInput({
     throttleRate: config.throttleRate,
     onReset: () => {
+      const collided = physics.state.collision;
       physics.reset();
       input.resetThrottle();
+      if (collided) {
+        // straight back to the runway, without flying the camera across the campus
+        shake.set(0, 0, 0);
+        syncModelTransform();
+        if (cameraMode === 'CHASE') updateChaseCamera(1.0);
+      }
     },
     onTogglePause: () => {
       physics.togglePause();
@@ -51,6 +61,7 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
   const interpPos = new THREE.Vector3();
   const fpvLocalPos = new THREE.Vector3(0, 0.09, -0.34);
   const fpvWorldPos = new THREE.Vector3();
+  const shake = new THREE.Vector3(); // camera offset of the current frame
   let smoothedHeading = config.spawn.heading;
   let smoothedPitch = 0;
 
@@ -123,6 +134,18 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
     camera.quaternion.copy(model.root.quaternion);
   }
 
+  /** Short, fading jolt after an impact. */
+  function shakeCamera() {
+    const { collision } = physics.state;
+    const left = collision && !physics.state.paused ? 1 - collision.age / SHAKE_TIME : 0;
+    shake.set(0, 0, 0);
+    if (left <= 0) return;
+    const size = SHAKE_SIZE * Math.min(1, collision.speed / 18) * left * left;
+    const t = collision.age;
+    shake.set(Math.sin(t * 71) + Math.sin(t * 113 + 1), Math.sin(t * 89 + 2) + Math.sin(t * 131), Math.sin(t * 97 + 4)).multiplyScalar(size / 2);
+    camera.position.add(shake);
+  }
+
   function setActive(next) {
     const target = Boolean(next);
     if (active === target) return;
@@ -164,11 +187,13 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
         model.updatePropeller(physics.state.throttle, dt);
       }
       syncModelTransform();
+      camera.position.sub(shake); // the chase camera eases on from its own path
       if (cameraMode === 'FPV') {
         updateFpvCamera();
       } else {
         updateChaseCamera(dt);
       }
+      shakeCamera();
       hud.update(physics.state, config, cameraMode);
     } else {
       syncModelTransform();

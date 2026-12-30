@@ -17,6 +17,7 @@ import { groundHeight } from './data/ground.js';
 import { createClouds } from './components/Clouds.js';
 import { createSkyDome, createAtmosphericScatterPass } from './components/atmosphere.js';
 import { createFppVisitMode } from './components/FppVisitMode.js';
+import { createColliders } from './uav/colliders.js';
 import { createUavController } from './uav/uavController.js';
 import { campusMaterials, setFoliageSunDirection } from './components/campus/kit.js';
 import { mainGate as gateLayout } from './data/campusLayout.js';
@@ -328,6 +329,8 @@ for (const site of [gateSite, campus]) {
   batchStatic(site);
   freeze(site);
 }
+
+uav.physics.setColliders(createColliders({ gate: gateSite, trees: campus.children.filter((g) => /trees/i.test(g.name)) }));
 
 const clouds = createClouds(sunDir);
 scene.add(clouds);

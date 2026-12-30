@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PAYLOAD_PRESETS } from './flightConfig.js';
 import { createLandingSystem } from './landingSystem.js';
+import { createCollisionSystem } from './collision.js';
 
 /**
  * Fixed-timestep realistic arcade fixed-wing UAV physics engine.
@@ -12,6 +13,7 @@ import { createLandingSystem } from './landingSystem.js';
 export function createFlightPhysics(config) {
   let accumulator = 0;
   const landing = createLandingSystem(config);
+  let collisions = null; // see setColliders
   const spawnY = landing.getRunwayHeight(config.spawn.x, config.spawn.z);
 
   const state = {
@@ -38,9 +40,10 @@ export function createFlightPhysics(config) {
     gearCompression: 0, // negative offset (m) when landing gear compresses
     gearVel: 0,
     touchdownVs: null, // vertical speed recorded at last touchdown
-    landingResult: '', // 'SUCCESSFUL LANDING' | 'HARD LANDING' | 'CRASHED'
+    landingResult: '', // 'SUCCESSFUL LANDING' | 'HARD LANDING' | 'CRASHED' | 'COLLISION'
     landingReason: '',
     notificationTimer: 0,
+    collision: null, // the wreck's motion after hitting something
     prevPosition: new THREE.Vector3(config.spawn.x, spawnY, config.spawn.z),
     prevHeading: config.spawn.heading,
     prevPitch: 0,
@@ -83,7 +86,13 @@ export function createFlightPhysics(config) {
     state.landingResult = '';
     state.landingReason = '';
     state.notificationTimer = 0;
+    state.collision = null;
     state.interpAlpha = 1;
+  }
+
+  /** Turns collision checks on, with what createColliders() returned. */
+  function setColliders(colliders) {
+    collisions = createCollisionSystem({ config, colliders, getSurfaceHeight: landing.getRunwayHeight });
   }
 
   function setPayload(hasPayload) {
@@ -226,6 +235,11 @@ export function createFlightPhysics(config) {
   function stepSimulation(controls, dt) {
     updateSuspension(dt);
     landing.updateBrakeInput(state, controls, dt);
+
+    if (state.collision) {
+      collisions.stepWreck(state, dt);
+      return;
+    }
 
     // CRASHED state: cut motor and slide to a stop on the ground (R to reset)
     if (state.flightState === 'CRASHED') {
@@ -472,6 +486,7 @@ export function createFlightPhysics(config) {
       state.prevRoll = state.roll;
       state.prevGearCompression = state.gearCompression;
       stepSimulation(controls, fixedDt);
+      collisions?.check(state, state.prevPosition);
       accumulator -= fixedDt;
       steps++;
     }
@@ -485,6 +500,7 @@ export function createFlightPhysics(config) {
     config,
     reset,
     setPayload,
+    setColliders,
     setRacingAltitude,
     togglePause,
     update,
