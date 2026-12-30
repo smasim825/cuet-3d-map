@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import hillsUrl from '../assets/outer-hills.bin?url';
 import { TERRAIN, unpackHeights } from '../data/terrain.js';
+import { setHills } from '../data/ground.js';
 import { campusMaterials } from './campus/kit.js';
+import { addLift } from './drape.js';
 import { pbrOrganicSurface } from './pbrTextures.js';
 
 /*
  * Hills around the campus, from the heightmap baked by scripts/bake-terrain.mjs.
- * Only the hills have geometry: the campus keeps its own flat ground, and the
- * hills rise out of it. Fine gullies live in a normal texture, so the mesh can
+ * Only the hills have geometry: the campus keeps its own ground, and the hills
+ * stand on it (`aLift` is the campus height below them). Fine gullies live in a normal texture, so the mesh can
  * stay coarse.
  */
 const { centre, size, cells } = TERRAIN;
@@ -21,8 +23,8 @@ const SINK = 0.06; // starts just under the campus ground plane
 
 let heights = null;
 
-/** Height of the hills at a scene position; 0 on campus and until they load. */
-export function hillHeightAt(x, z) {
+/** Height of the hills above the campus ground; 0 on campus and until they load. */
+function hillHeightAt(x, z) {
   if (!heights) return 0;
   const [u, v] = [(x - WEST) / M, (z - NORTH) / M];
   if (u < 0 || v < 0 || u >= cells || v >= cells) return 0;
@@ -90,8 +92,8 @@ function hillMaterial(surface) {
       uGrass: { value: campusMaterials().grass.map },
     });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vHill;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHill = position;');
+      .replace('#include <common>', '#include <common>\nattribute float aLift;\nvarying vec3 vHill;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHill = position;\ntransformed.y += aLift;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vHill;
@@ -156,6 +158,7 @@ function hillTile(ti, tj, material) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setIndex(idx);
   const mesh = new THREE.Mesh(g, material);
+  addLift(mesh);
   mesh.name = `hills:${ti},${tj}`;
   mesh.matrixAutoUpdate = false;
   return mesh;
@@ -168,6 +171,7 @@ export async function loadOuterHills(sunDir) {
   const raw = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const start = performance.now();
   heights = unpackHeights(new Uint8Array(raw));
+  setHills(hillHeightAt);
   const material = hillMaterial(surfaceTexture(sunDir));
   const g = new THREE.Group();
   g.name = 'outerHills';

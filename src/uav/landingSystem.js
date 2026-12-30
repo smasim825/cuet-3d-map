@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundHeight } from '../data/ground.js';
 
 /**
  * Modular fixed-wing UAV landing system.
@@ -38,13 +39,13 @@ export function createLandingSystem(config) {
     touchdownHoldTimer = 0;
   }
 
-  /** Subtle runway surface height variation so suspension stays lively on rollout. */
+  /** Height of the surface the wheels stand on: the ground, plus the asphalt on top of it. */
   function getRunwayHeight(x, z) {
     const base = config.spawn.groundY;
     const ripple =
       L.surfaceRippleAmp *
       (Math.sin(x * 0.45) * 0.5 + Math.cos(z * 0.28) * 0.5);
-    return base + ripple;
+    return groundHeight(x, z) + base + ripple;
   }
 
   /** Evaluates world-space contact & spring-damper forces across all landing gear points. */

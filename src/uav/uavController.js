@@ -4,6 +4,7 @@ import { createControlInput } from './controlInput.js';
 import { loadAircraftModel } from './aircraftModel.js';
 import { createFlightPhysics } from './flightPhysics.js';
 import { createFlightHud } from './flightHud.js';
+import { groundHeight } from '../data/ground.js';
 
 /**
  * Orchestrates the UAV model, unified control input, fixed-timestep physics,
@@ -86,12 +87,13 @@ export function createUavController({ scene, camera, controls, fpp, config = FLI
     const cosH = Math.cos(smoothedHeading);
     // Subtle speed-based pullback (4.0 m on ground -> ~5.2 m at high speed)
     const speedT = THREE.MathUtils.clamp(s.airspeed / 24, 0, 1);
-    const dist = 4.0 + speedT * 1.2;
-    const height = 1.75 - Math.sin(smoothedPitch) * 0.45 + speedT * 0.15;
+    // In proportion to the model, so the aircraft fills the same part of the picture
+    const dist = (4.0 + speedT * 1.2) * config.modelScale;
+    const height = (1.75 - Math.sin(smoothedPitch) * 0.45 + speedT * 0.15) * config.modelScale;
 
     camOffset.set(sinH * dist, height, cosH * dist);
     desiredCamPos.copy(model.root.position).add(camOffset);
-    desiredCamPos.y = Math.max(0.45, desiredCamPos.y);
+    desiredCamPos.y = Math.max(groundHeight(desiredCamPos.x, desiredCamPos.z) + 0.45, desiredCamPos.y);
 
     if (snap) {
       camera.position.copy(desiredCamPos);

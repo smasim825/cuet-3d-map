@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { groundHeight } from '../data/ground.js';
 
 const EYE_HEIGHT = 1.72;
+// Eye height is measured from the ground below the visitor.
 const WALK_SPEED = 6.0;
 const SPRINT_SPEED = 15.0;
 const LOOK_SENSITIVITY = 0.0022;
@@ -101,6 +103,8 @@ export function createFppVisitMode({ camera, controls, domElement, views, onTele
   );
   document.body.appendChild(dpad);
 
+  const eyeLevel = ({ x, z }) => groundHeight(x, z) + EYE_HEIGHT;
+
   function syncAnglesFromCamera() {
     euler.setFromQuaternion(camera.quaternion, 'YXZ');
     yaw = euler.y;
@@ -117,12 +121,7 @@ export function createFppVisitMode({ camera, controls, domElement, views, onTele
     active = next;
     controls.enabled = !active;
     if (active) {
-      if (camera.position.y > 12) {
-        // Drop smoothly to eye level at current x/z if coming from aerial map
-        camera.position.y = EYE_HEIGHT;
-      } else {
-        camera.position.y = EYE_HEIGHT;
-      }
+      camera.position.y = eyeLevel(camera.position);
       syncAnglesFromCamera();
       applyAngles();
       velocity.set(0, 0, 0);
@@ -139,7 +138,7 @@ export function createFppVisitMode({ camera, controls, domElement, views, onTele
       Object.keys(btnMove).forEach((k) => (btnMove[k] = false));
       const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
       controls.target.copy(camera.position).addScaledVector(look, 15);
-      controls.target.y = Math.max(0, controls.target.y);
+      controls.target.y = Math.max(groundHeight(controls.target.x, controls.target.z), controls.target.y);
       toggleBtn.textContent = 'Enter FPP Visit (V)';
       toggleBtn.style.background = '#1d4ed8';
       hint.style.display = 'none';
@@ -153,9 +152,9 @@ export function createFppVisitMode({ camera, controls, domElement, views, onTele
     if (key === 'map' && active) setActive(false);
     camera.position.set(...v.from);
     if (active) {
-      camera.position.y = EYE_HEIGHT;
+      camera.position.y = eyeLevel(camera.position);
       const target = new THREE.Vector3(...v.to);
-      target.y = EYE_HEIGHT;
+      target.y = eyeLevel(target);
       camera.lookAt(target);
       syncAnglesFromCamera();
       applyAngles();
@@ -270,12 +269,13 @@ export function createFppVisitMode({ camera, controls, domElement, views, onTele
 
     camera.position.x += velocity.x * clampedDt;
     camera.position.z += velocity.z * clampedDt;
-    camera.position.y = EYE_HEIGHT;
+    camera.position.y = eyeLevel(camera.position);
   }
 
   function getShadowTarget() {
     forward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
-    return shadowTarget.copy(camera.position).addScaledVector(forward, 15).setY(0);
+    shadowTarget.copy(camera.position).addScaledVector(forward, 15);
+    return shadowTarget.setY(groundHeight(shadowTarget.x, shadowTarget.z));
   }
 
   return {

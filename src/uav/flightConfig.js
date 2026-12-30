@@ -9,19 +9,28 @@ export const PAYLOAD_PRESETS = {
   noPayload: { mass: 2.35, stallSpeed: 8.5, takeoffSpeed: 10.0 },
 };
 
+// Full_Aircraft.glb measured vertex by vertex with all node transforms applied
+// (npm run validate). Wingspan lies along x, length along z, height along y.
+const MODEL = {
+  wingspan: 1.44803, // m, winglet to winglet
+  lowest: -0.235, // m, underside of the main wheels
+};
+export const WINGSPAN = 1.41; // m, the real aircraft
+const MODEL_SCALE = WINGSPAN / MODEL.wingspan; // 0.97374, the same on every axis
+
 export const FLIGHT_CONFIG = {
   // Spawn on the straight main campus asphalt road just north of the Main Gate
   // (~160 m clear runway straight ahead along -Z).
   spawn: {
     x: 2.0,
-    groundY: 0.09,
+    groundY: 0.09, // top of the asphalt above the ground there
     z: -22.0,
     heading: 0, // 0 rad faces -Z (north along the campus road)
   },
 
-  // Model alignment (derived from Full_Aircraft.glb bounding box: min.y = -0.212)
-  modelScale: 1.0,
-  wheelOffsetY: 0.212,
+  // Model alignment: true wingspan, wheels resting on y = 0
+  modelScale: MODEL_SCALE,
+  wheelOffsetY: -MODEL.lowest * MODEL_SCALE,
 
   // Fixed-timestep physics loop
   fixedDt: 1 / 60,

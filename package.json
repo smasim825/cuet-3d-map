@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "map": "node scripts/build-campus-map.mjs",
-    "terrain": "node scripts/bake-terrain.mjs"
+    "terrain": "node scripts/bake-terrain.mjs",
+    "validate": "node scripts/validate-layout.mjs"
   },
   "dependencies": {
     "three": "^0.172.0"

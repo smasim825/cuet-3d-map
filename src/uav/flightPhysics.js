@@ -12,9 +12,10 @@ import { createLandingSystem } from './landingSystem.js';
 export function createFlightPhysics(config) {
   let accumulator = 0;
   const landing = createLandingSystem(config);
+  const spawnY = landing.getRunwayHeight(config.spawn.x, config.spawn.z);
 
   const state = {
-    position: new THREE.Vector3(config.spawn.x, config.spawn.groundY, config.spawn.z),
+    position: new THREE.Vector3(config.spawn.x, spawnY, config.spawn.z),
     velocity: new THREE.Vector3(0, 0, 0),
     heading: config.spawn.heading, // radians around +Y (0 faces -Z)
     pitch: 0,
@@ -40,7 +41,7 @@ export function createFlightPhysics(config) {
     landingResult: '', // 'SUCCESSFUL LANDING' | 'HARD LANDING' | 'CRASHED'
     landingReason: '',
     notificationTimer: 0,
-    prevPosition: new THREE.Vector3(config.spawn.x, config.spawn.groundY, config.spawn.z),
+    prevPosition: new THREE.Vector3(config.spawn.x, spawnY, config.spawn.z),
     prevHeading: config.spawn.heading,
     prevPitch: 0,
     prevRoll: 0,
@@ -52,7 +53,7 @@ export function createFlightPhysics(config) {
   function reset() {
     accumulator = 0;
     landing.reset();
-    state.position.set(config.spawn.x, config.spawn.groundY, config.spawn.z);
+    state.position.set(config.spawn.x, spawnY, config.spawn.z);
     state.prevPosition.copy(state.position);
     state.velocity.set(0, 0, 0);
     state.heading = config.spawn.heading;
@@ -194,7 +195,7 @@ export function createFlightPhysics(config) {
   }
 
   function handleGroundContact() {
-    state.position.y = config.spawn.groundY;
+    state.position.y = landing.getRunwayHeight(state.position.x, state.position.z);
     state.altitude = 0;
 
     const hardImpact =

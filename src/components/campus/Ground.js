@@ -58,6 +58,7 @@ export function createGround(materials) {
   for (let i = 0; i < count; i++) dashes.setMatrixAt(i, w.at(i * 6 + 3).multiply(new THREE.Matrix4().makeTranslation(0, 0.1, 0)));
   dashes.receiveShadow = true;
   dashes.name = 'laneDashes';
+  dashes.userData.liesFlat = true; // cut to the ground like the road it is painted on
   g.add(dashes);
   return g;
 }

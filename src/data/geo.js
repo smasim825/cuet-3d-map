@@ -3,7 +3,12 @@
  *
  * Plan positions are [east, north] in metres from the centre of the CUET Main
  * Gate. The scene uses +x = east, +y = up, -z = north, so north never changes
- * from one component to the next.
+ * from one component to the next. One unit is one metre and y = 0 is the ground at
+ * the Main Gate; see ground.js for heights.
+ *
+ * This is the only conversion between latitude / longitude and the scene: a plane
+ * touching the WGS84 ellipsoid at ORIGIN. `npm run validate` compares it with UTM
+ * zone 46N and lists every building with its confidence in docs/measurements.md.
  */
 export const ORIGIN = { lat: 22.46009, lon: 91.97108 };
 

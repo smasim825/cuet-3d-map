@@ -11,7 +11,9 @@ import { createGateSurroundings } from './components/GateSurroundings.js';
 import { createCampus } from './components/campus/index.js';
 import { updateTreeDetail } from './components/campus/Trees.js';
 import { batchStatic, freeze } from './components/staticBatch.js';
-import { hillHeightAt, loadOuterHills } from './components/OuterHills.js';
+import { loadOuterHills } from './components/OuterHills.js';
+import { createGroundMesh, drape } from './components/drape.js';
+import { groundHeight } from './data/ground.js';
 import { createClouds } from './components/Clouds.js';
 import { createSkyDome, createAtmosphericScatterPass } from './components/atmosphere.js';
 import { createFppVisitMode } from './components/FppVisitMode.js';
@@ -75,6 +77,8 @@ const VIEWS = {
   overview: { from: [150, 400, 60], to: [70, 0, -330] },
   map: { from: [95, 400, -60], to: [95, 0, -97] },
 };
+// The heights above are measured from the ground at each point.
+for (const { from, to } of Object.values(VIEWS)) for (const p of [from, to]) p[1] += groundHeight(p[0], p[2]);
 const params = new URLSearchParams(location.search);
 const view = VIEWS[params.get('view')] ?? VIEWS.gate;
 camera.position.set(...view.from);
@@ -268,29 +272,20 @@ function followShadow() {
   Object.assign(cam, { left: -size, right: size, top: size, bottom: -size, near: 1, far: size * 2 + 340 });
   cam.updateProjectionMatrix();
   sunLight.shadow.normalBias = size * 0.0013;
-  sunLight.target.position.copy(target).setY(0);
+  sunLight.target.position.copy(target).setY(groundHeight(target.x, target.z));
   sunLight.position.copy(SUN).setLength(size + 180).add(sunLight.target.position);
   renderer.shadowMap.needsUpdate = true;
 }
 
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(2400, 2400),
-  campusMaterials().grass.clone()
-);
-// the shared texture repeats every few metres; the plane's own UVs run 0-1
-ground.material.map = ground.material.map.clone();
-ground.material.map.repeat.multiplyScalar(2400);
-if (ground.material.normalMap) {
-  ground.material.normalMap = ground.material.normalMap.clone();
-  ground.material.normalMap.repeat.multiplyScalar(2400);
+const GROUND_SIZE = 2400;
+const groundMaterial = campusMaterials().grass.clone();
+// the shared texture repeats every few metres; the ground's own UVs run 0-1
+for (const map of ['map', 'normalMap', 'roughnessMap']) {
+  if (!groundMaterial[map]) continue;
+  groundMaterial[map] = groundMaterial[map].clone();
+  groundMaterial[map].repeat.multiplyScalar(GROUND_SIZE);
 }
-if (ground.material.roughnessMap) {
-  ground.material.roughnessMap = ground.material.roughnessMap.clone();
-  ground.material.roughnessMap.repeat.multiplyScalar(2400);
-}
-ground.position.y = -0.03;
-ground.rotation.x = -Math.PI / 2;
-ground.receiveShadow = true;
+const ground = createGroundMesh(GROUND_SIZE, -0.03, groundMaterial);
 scene.add(ground);
 
 // The gate model has its own units; the layout says how big it is and where it stands.
@@ -323,9 +318,13 @@ const stand = toScene(front);
 gateSite.position.set(stand.x, 0, stand.z);
 gateSite.rotation.y = yaw(gateLayout.yaw);
 const campus = createCampus();
-scene.add(gateSite, createGateSurroundings(), campus);
-// Bake still meshes that share a material into far fewer draw calls.
+const surroundings = createGateSurroundings();
+drape(surroundings);
+scene.add(gateSite, surroundings, campus);
+// Everything is modelled on flat ground: set it on the terrain, then bake still
+// meshes that share a material into far fewer draw calls.
 for (const site of [gateSite, campus]) {
+  drape(site);
   batchStatic(site);
   freeze(site);
 }
@@ -356,7 +355,7 @@ function animate() {
       fpp.update(dt);
     } else {
       controls.update();
-      const floor = 0.6 + hillHeightAt(camera.position.x, camera.position.z);
+      const floor = 0.6 + groundHeight(camera.position.x, camera.position.z);
       if (camera.position.y < floor) {
         camera.position.y = floor;
         camera.lookAt(controls.target);
@@ -365,7 +364,9 @@ function animate() {
   }
   followShadow();
   // From high up a far near-plane keeps the thin ground layers from flickering.
-  const near = THREE.MathUtils.clamp(camera.position.y * 0.05, 0.2, 10);
+  // The chase camera keeps it close, or it would cut into the aircraft.
+  const above = camera.position.y - groundHeight(camera.position.x, camera.position.z);
+  const near = THREE.MathUtils.clamp(above * 0.05, 0.2, uav.isActive() ? 1.5 : 10);
   if (Math.abs(near - camera.near) > 0.02) {
     camera.near = near;
     camera.updateProjectionMatrix();
@@ -403,6 +404,7 @@ if (import.meta.env.DEV) {
     bloomPass,
     scenePass,
     updateTreeDetail,
+    groundHeight,
     skyDome,
     sunLight,
     hemiLight,
