@@ -11,6 +11,7 @@ import { createCuetMainGate } from './components/CuetMainGate.js';
 import { createGateSurroundings } from './components/GateSurroundings.js';
 import { createCampus } from './components/campus/index.js';
 import { hillHeightAt, loadOuterHills } from './components/OuterHills.js';
+import { createClouds } from './components/Clouds.js';
 import { createSkyDome, createAtmosphericScatterPass } from './components/atmosphere.js';
 import { createFppVisitMode } from './components/FppVisitMode.js';
 import { createUavController } from './uav/uavController.js';
@@ -321,6 +322,9 @@ gateSite.position.set(stand.x, 0, stand.z);
 gateSite.rotation.y = yaw(gateLayout.yaw);
 scene.add(gateSite, createGateSurroundings(), createCampus());
 
+const clouds = createClouds(sunDir);
+scene.add(clouds);
+
 // The hills arrive after the campus, which works without them.
 loadOuterHills(sunDir)
   .then((hills) => scene.add(hills))
@@ -364,6 +368,7 @@ function animate() {
   }
   // Keep sky dome centered on camera and soften fog at high Map View altitudes
   skyDome.position.copy(camera.position);
+  clouds.update(camera);
   const altFactor = THREE.MathUtils.clamp((camera.position.y - 60) / 300, 0, 1);
   scene.fog.density = THREE.MathUtils.lerp(BASE_FOG_DENSITY, 0.00038, altFactor);
   if (postFxEnabled) {
