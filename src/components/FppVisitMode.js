@@ -32,35 +32,13 @@ export function createFppVisitMode({ camera, controls, domElement, views, onTele
 
   // --- HUD UI ---
   const hud = document.createElement('div');
-  hud.style.cssText = [
-    'position:fixed;top:14px;left:14px;z-index:20;display:flex;flex-wrap:wrap;gap:8px;align-items:center;',
-    'font-family:system-ui,-apple-system,sans-serif;font-size:13px;user-select:none;',
-  ].join('');
-
-  const btnStyle = (bg, color = '#fff') =>
-    `border:none;border-radius:999px;padding:8px 14px;cursor:pointer;font-weight:600;background:${bg};color:${color};box-shadow:0 2px 10px rgba(0,0,0,0.22);backdrop-filter:blur(6px);`;
+  hud.className = 'cuet-topbar';
 
   const toggleBtn = document.createElement('button');
-  toggleBtn.style.cssText = btnStyle('#1d4ed8');
+  toggleBtn.className = 'cuet-btn cuet-btn--primary';
   toggleBtn.textContent = 'Enter FPP Visit (V)';
 
-  const makeNavBtn = (label, key) => {
-    const b = document.createElement('button');
-    b.style.cssText = btnStyle('rgba(15,23,42,0.75)');
-    b.textContent = label;
-    b.addEventListener('click', (e) => {
-      e.stopPropagation();
-      teleportTo(key);
-    });
-    return b;
-  };
-
-  hud.append(
-    toggleBtn,
-    makeNavBtn('Main Gate', 'gate'),
-    makeNavBtn('IT Incubator', 'incubator'),
-    makeNavBtn('Map View', 'map')
-  );
+  hud.append(toggleBtn);
   document.body.appendChild(hud);
 
   const hint = document.createElement('div');
@@ -126,7 +104,7 @@ export function createFppVisitMode({ camera, controls, domElement, views, onTele
       applyAngles();
       velocity.set(0, 0, 0);
       toggleBtn.textContent = 'Exit FPP Visit (V)';
-      toggleBtn.style.background = '#dc2626';
+      toggleBtn.className = 'cuet-btn cuet-btn--danger';
       hint.style.display = 'block';
       dpad.style.display = 'grid';
       domElement.style.cursor = 'grab';
@@ -140,7 +118,7 @@ export function createFppVisitMode({ camera, controls, domElement, views, onTele
       controls.target.copy(camera.position).addScaledVector(look, 15);
       controls.target.y = Math.max(groundHeight(controls.target.x, controls.target.z), controls.target.y);
       toggleBtn.textContent = 'Enter FPP Visit (V)';
-      toggleBtn.style.background = '#1d4ed8';
+      toggleBtn.className = 'cuet-btn cuet-btn--primary';
       hint.style.display = 'none';
       dpad.style.display = 'none';
     }
@@ -279,6 +257,8 @@ export function createFppVisitMode({ camera, controls, domElement, views, onTele
   }
 
   return {
+    hud,
+    toggleBtn,
     isActive: () => active,
     setActive,
     teleportTo,

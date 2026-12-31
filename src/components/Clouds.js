@@ -244,17 +244,51 @@ export function createClouds(sunDir) {
   const depth = new Float32Array(n);
   const order = Uint16Array.from({ length: n }, (_, i) => i);
   const forward = new THREE.Vector3();
+  const lastSortPos = new THREE.Vector3(Infinity, Infinity, Infinity);
+  const lastSortFwd = new THREE.Vector3();
+  let lastSortTime = -Infinity;
+  const currentSunDir = sunDir.clone().normalize();
+  let qualityEnabled = true;
   const wrap = (v, size) => ((v % size) + size) % size;
 
+  mesh.setQualityEnabled = (enabled) => {
+    qualityEnabled = Boolean(enabled);
+    if (!qualityEnabled) mesh.visible = false;
+  };
+
+  mesh.applyLighting = (preset, nextSunDir) => {
+    currentSunDir.copy(nextSunDir).normalize();
+    uniforms.uSunColor.value.setHex(preset.clouds.sunColor).multiplyScalar(preset.clouds.sunScale);
+    uniforms.uSkyColor.value.setHex(preset.clouds.skyColor);
+    uniforms.uShadeColor.value.setHex(preset.clouds.shadeColor);
+    lastSortTime = -Infinity;
+  };
+
   mesh.update = (camera) => {
+    if (!qualityEnabled) {
+      mesh.visible = false;
+      return;
+    }
     uniforms.uClear.value = 1 - THREE.MathUtils.smoothstep(camera.position.y, CLEAR_FROM, CLEAR_AT);
     mesh.visible = uniforms.uClear.value > 0;
     if (!mesh.visible) return;
     const t = performance.now() / 1000;
     uniforms.uTime.value = t;
     camera.updateMatrixWorld();
-    uniforms.uSunView.value.copy(sunDir).transformDirection(camera.matrixWorldInverse);
+    uniforms.uSunView.value.copy(currentSunDir).transformDirection(camera.matrixWorldInverse);
     uniforms.uUpView.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
+
+    camera.getWorldDirection(forward);
+    // Re-sort & upload puff buffers only when camera translates/rotates noticeably or every 0.25 s
+    const needSort =
+      t - lastSortTime > 0.25 ||
+      camera.position.distanceToSquared(lastSortPos) > 6.25 ||
+      forward.dot(lastSortFwd) < 0.9985;
+    if (!needSort) return;
+
+    lastSortTime = t;
+    lastSortPos.copy(camera.position);
+    lastSortFwd.copy(forward);
 
     for (const c of clouds) {
       const [x, z] = [wrap(c.x + WIND.x * t, w), wrap(c.z + WIND.y * t, d)];
@@ -264,7 +298,6 @@ export function createClouds(sunDir) {
       const edge = Math.min(x, w - x, z, d - z);
       c.fade = THREE.MathUtils.smoothstep(edge, 0, 70);
     }
-    camera.getWorldDirection(forward);
     for (let i = 0; i < n; i++) {
       const p = puffs[i];
       depth[i] = (p.cloud.px + p.x) * forward.x + p.y * forward.y + (p.cloud.pz + p.z) * forward.z;

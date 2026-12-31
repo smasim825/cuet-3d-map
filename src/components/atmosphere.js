@@ -115,6 +115,18 @@ export function createSkyDome(sunDir, horizonHex = 0xe4c7a4) {
   dome.castShadow = false;
   dome.receiveShadow = false;
   dome.renderOrder = 1;
+  dome.applyLighting = (preset, nextSunDir) => {
+    const u = mat.uniforms;
+    u.uSunDir.value.copy(nextSunDir).normalize();
+    u.uZenithColor.value.setHex(preset.sky.zenith);
+    u.uMidSkyColor.value.setHex(preset.sky.midSky);
+    u.uPeachColor.value.setHex(preset.sky.peach);
+    u.uAntiSolarColor.value.setHex(preset.sky.antiSolar);
+    u.uHorizonColor.value.setHex(preset.sky.horizon);
+    u.uWarmHazeColor.value.setHex(preset.sky.warmHaze);
+    u.uSunColor.value.setHex(preset.sky.sun);
+    u.uCloudColor.value.setHex(preset.sky.cloud);
+  };
   return dome;
 }
 
@@ -133,6 +145,8 @@ const AtmosphericScatterShader = {
     sunVisibility: { value: 0.0 },
     scatterStrength: { value: 0.14 },
     hazeStrength: { value: 0.16 },
+    hazeTint: { value: new THREE.Color(0xffe8c2) },
+    shaftTint: { value: new THREE.Color(0xffe3ad) },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -154,6 +168,8 @@ const AtmosphericScatterShader = {
     uniform float sunVisibility;
     uniform float scatterStrength;
     uniform float hazeStrength;
+    uniform vec3 hazeTint;
+    uniform vec3 shaftTint;
     varying vec2 vUv;
 
     float interleavedGradientNoise(vec2 p) {
@@ -192,15 +208,14 @@ const AtmosphericScatterShader = {
 
       float fragDepth = texture2D(tDepth, vUv).x;
       vec3 viewPos = reconstructViewPos(vUv, fragDepth);
-      if (fragDepth < 1.0) color *= mix(1.0, occlusionAt(viewPos.z), occlusion);
+      if (occlusion > 0.001 && fragDepth < 1.0) color *= mix(1.0, occlusionAt(viewPos.z), occlusion);
       float dist = length(viewPos);
       vec3 worldDir = normalize((cameraWorldMatrix * vec4(viewPos, 0.0)).xyz);
 
-      // Subtle warm golden-hour Mie aerial haze on distant geometry only
+      // Subtle Mie aerial haze on distant geometry only
       if (fragDepth < 0.9999 && dist < 950.0) {
         float distFactor = smoothstep(55.0, 540.0, dist);
         float phase = pow(max(dot(worldDir, sunDir), 0.0), 3.5);
-        vec3 hazeTint = vec3(1.0, 0.91, 0.76);
         color = mix(color, hazeTint, distFactor * phase * hazeStrength);
       }
 
@@ -229,7 +244,7 @@ const AtmosphericScatterShader = {
         float radialFalloff = exp(-length(vUv - sunScreenPos) * 2.2);
         // Keep shafts strongest over sky edges, roofs, and distant canopy silhouettes
         float surfaceMask = fragDepth > 0.999 ? 0.55 : smoothstep(10.0, 90.0, dist);
-        color += vec3(1.0, 0.89, 0.68) * shafts * radialFalloff * surfaceMask * scatterStrength * sunVisibility;
+        color += shaftTint * shafts * radialFalloff * surfaceMask * scatterStrength * sunVisibility;
       }
 
       gl_FragColor = vec4(color, base.a);
@@ -253,9 +268,23 @@ export function createAtmosphericScatterPass(camera, sunDir, scenePass, occlusio
 
   const forward = new THREE.Vector3();
   const sunWorld = new THREE.Vector3();
+  let shaftsEnabled = true;
+
+  pass.setShaftsEnabled = (enabled) => {
+    shaftsEnabled = Boolean(enabled);
+  };
+
+  pass.applyLighting = (preset, nextSunDir) => {
+    normSun.copy(nextSunDir).normalize();
+    pass.uniforms.sunDir.value.copy(normSun);
+    pass.uniforms.hazeTint.value.setHex(preset.scatter.hazeTint);
+    pass.uniforms.shaftTint.value.setHex(preset.scatter.shaftTint);
+    pass.uniforms.scatterStrength.value = preset.scatter.scatterStrength;
+    pass.uniforms.hazeStrength.value = preset.scatter.hazeStrength;
+  };
 
   pass.update = (cam) => {
-    pass.uniforms.occlusion.value = occlusionPass.blendIntensity;
+    pass.uniforms.occlusion.value = occlusionPass.enabled ? occlusionPass.blendIntensity : 0;
     cam.updateMatrixWorld();
     cam.getWorldDirection(forward);
     sunWorld.copy(cam.position).addScaledVector(normSun, 1000).project(cam);
@@ -264,9 +293,13 @@ export function createAtmosphericScatterPass(camera, sunDir, scenePass, occlusio
     const sy = sunWorld.y * 0.5 + 0.5;
     pass.uniforms.sunScreenPos.value.set(sx, sy);
 
-    const facing = THREE.MathUtils.smoothstep(forward.dot(normSun), 0.1, 0.65);
-    const altAtten = THREE.MathUtils.clamp(1 - (cam.position.y - 80) / 220, 0.15, 1);
-    pass.uniforms.sunVisibility.value = facing * altAtten;
+    if (shaftsEnabled && occlusionPass.enabled) {
+      const facing = THREE.MathUtils.smoothstep(forward.dot(normSun), 0.1, 0.65);
+      const altAtten = THREE.MathUtils.clamp(1 - (cam.position.y - 80) / 220, 0.15, 1);
+      pass.uniforms.sunVisibility.value = facing * altAtten;
+    } else {
+      pass.uniforms.sunVisibility.value = 0;
+    }
 
     pass.uniforms.cameraProjectionMatrixInverse.value.copy(cam.projectionMatrixInverse);
     pass.uniforms.cameraWorldMatrix.value.copy(cam.matrixWorld);

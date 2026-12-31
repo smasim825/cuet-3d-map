@@ -19,6 +19,11 @@ export function createGround(materials) {
   // earth verges beside the highway
   const highway = roads.find((r) => r.id === 'highway');
   p.add('earth', ribbon(smooth(highway.path.map(([e, n, w]) => [e, n, w + 6]), 6), 0.02));
+  // soft worn shoulders, so campus tarmac does not meet the grass in a hard line
+  for (const r of roads) {
+    if (r.surface !== 'asphalt' || r.id === 'highway') continue;
+    p.add('earth', ribbon(smooth(r.path.map(([e, n, w]) => [e, n, w + 1.4]), 6), 0.015));
+  }
 
   // kerbs along the main road, painted red near the gate as in the photographs
   for (const id of ['mainRoadNorthbound', 'mainRoadSouthbound']) {

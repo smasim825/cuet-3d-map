@@ -104,22 +104,16 @@ export const FLIGHT_CONFIG = {
   pitchEnergyFactor: 0.9, // real gravity climb/dive energy exchange
   flightAssist: 1.0, // 0..1 configurable stabilization strength
 
-  // Descent, landing, ground effect, gear suspension & crash thresholds
-  landingApproachAltitude: 4.5, // m below which descending low-throttle enters LANDING
+  // Descent, landing, ground effect & gear suspension
   groundEffectAltitude: 1.4, // m below which ground-effect lift cushions touchdown
   groundEffectBoost: 0.16, // +16% lift cushion right above the runway
-  touchdownFriction: 0.1, // extra landing-gear rolling resistance on rollout
   gearSpringK: 85.0, // suspension spring stiffness
   gearDamping: 14.0, // suspension damping
-  crashVerticalSpeed: 7.0, // m/s max safe sink rate at touchdown
-  crashMaxPitch: 0.45, // ~26 deg max safe nose-down pitch at touchdown
-  crashMaxRoll: 0.72, // ~41 deg max safe bank angle at touchdown
   crashSlideDecel: 14.0, // m/s^2 slide deceleration after crash
 
   // Dedicated landing, spring-damper gear & safety thresholds (game-calibrated)
   landing: {
     approachAltitude: 5.5, // m AGL to enter APPROACH when descending with low throttle
-    approachSpeed: 12.0, // m/s target approach speed for 2.8 kg config
     flareAltitude: 3.0, // m AGL to enter FLARE
     flareTargetPitch: 0.085, // ~4.9 deg gentle positive flare attitude
     flarePitchRate: 1.6, // smooth flare pitch nudge (never forces auto-landing)
@@ -148,14 +142,10 @@ export const FLIGHT_CONFIG = {
 
     // Multi-condition landing safety thresholds (game-calibrated)
     normalMaxVs: 1.6, // m/s downward (ideal target 0.5-0.8 m/s)
-    crashMaxVs: 3.6, // m/s downward hard-impact crash threshold
     hardMaxRoll: 0.22, // ~12.6 deg
-    crashMaxRoll: 0.42, // ~24 deg wing-strike crash threshold
     hardMaxPitchDown: 0.14, // ~8 deg nose-down hard landing
-    crashMaxPitchDown: 0.3, // ~17 deg nose-down crash
     hardMaxPitchUp: 0.38, // ~22 deg tail-strike / over-flare hard landing
     hardMaxSpeed: 19.0, // m/s excessive touchdown speed
-    crashMaxSpeed: 25.0, // m/s severe overspeed touchdown
     surfaceRippleAmp: 0, // disabled to prevent continuous vertical jitter on rollout
   },
 };

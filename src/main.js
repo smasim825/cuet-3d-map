@@ -6,10 +6,11 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { HalfResOcclusionPass, ScenePass } from './components/scenePasses.js';
 import { createGradedOutputPass } from './components/postGrading.js';
 import { createMotionBlurPass } from './components/motionBlur.js';
+import { LIGHTING_ORDER, LIGHTING_PRESETS, QUALITY_ORDER, QUALITY_PRESETS } from './components/graphicsSettings.js';
 import { createCuetMainGate } from './components/CuetMainGate.js';
 import { createGateSurroundings } from './components/GateSurroundings.js';
 import { createCampus } from './components/campus/index.js';
-import { updateTreeDetail } from './components/campus/Trees.js';
+import { setTreeLodDistances, updateTreeDetail } from './components/campus/Trees.js';
 import { batchStatic, freeze } from './components/staticBatch.js';
 import { loadOuterHills } from './components/OuterHills.js';
 import { createGroundMesh, drape } from './components/drape.js';
@@ -19,17 +20,19 @@ import { createSkyDome, createAtmosphericScatterPass } from './components/atmosp
 import { createFppVisitMode } from './components/FppVisitMode.js';
 import { createColliders } from './uav/colliders.js';
 import { createUavController } from './uav/uavController.js';
-import { campusMaterials, setFoliageSunDirection } from './components/campus/kit.js';
+import { addMacroVariation, campusMaterials, setFoliageSunDirection, updateFoliage } from './components/campus/kit.js';
 import { mainGate as gateLayout } from './data/campusLayout.js';
 import { toScene, yaw } from './data/geo.js';
 
 const container = document.getElementById('app');
 
 const scene = new THREE.Scene();
-const FOG_COLOR = 0xe4c7a4;
-const BASE_FOG_DENSITY = 0.00105;
-scene.background = new THREE.Color(FOG_COLOR);
-scene.fog = new THREE.FogExp2(FOG_COLOR, BASE_FOG_DENSITY);
+let currentLightingKey = 'sunset';
+let currentQualityKey = 'MEDIUM';
+let baseFogDensity = LIGHTING_PRESETS.sunset.fogDensity;
+let highAltFogDensity = LIGHTING_PRESETS.sunset.highAltFogDensity;
+scene.background = new THREE.Color(LIGHTING_PRESETS.sunset.fogColor);
+scene.fog = new THREE.FogExp2(LIGHTING_PRESETS.sunset.fogColor, baseFogDensity);
 
 const camera = new THREE.PerspectiveCamera(
   50,
@@ -85,15 +88,18 @@ const view = VIEWS[params.get('view')] ?? VIEWS.gate;
 camera.position.set(...view.from);
 controls.target.set(...view.to);
 
-// Low-angle golden-hour sunlight (~17 deg elevation) casting long architectural shadows
-const SUN = new THREE.Vector3(-36, 13.5, 28);
+// Low-angle golden-hour sunlight (~17 deg elevation) by default; switchable to Daytime
+const SUN = new THREE.Vector3(...LIGHTING_PRESETS.sunset.sunPos);
 const sunDir = SUN.clone().normalize();
 setFoliageSunDirection(sunDir);
-const skyDome = createSkyDome(sunDir, FOG_COLOR);
+const skyDome = createSkyDome(sunDir, LIGHTING_PRESETS.sunset.fogColor);
 scene.add(skyDome);
 
-// Golden-hour reflection environment matching the sky dome with warm ground bounce.
-function createSkyEnvironment() {
+const envCache = new Map();
+function getSkyEnvironment(key) {
+  if (envCache.has(key)) return envCache.get(key);
+  const preset = LIGHTING_PRESETS[key];
+  const dir = new THREE.Vector3(...preset.sunPos).normalize();
   const W = 1024;
   const H = 512;
   const c = document.createElement('canvas');
@@ -101,25 +107,16 @@ function createSkyEnvironment() {
   c.height = H;
   const g = c.getContext('2d');
   const grad = g.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0, '#38639c');
-  grad.addColorStop(0.24, '#6d99cc');
-  grad.addColorStop(0.41, '#dda992');
-  grad.addColorStop(0.5, '#e4c7a4');
-  grad.addColorStop(0.56, '#6b6452');
-  grad.addColorStop(1, '#544d42');
+  for (const [stop, col] of preset.envStops) grad.addColorStop(stop, col);
   g.fillStyle = grad;
   g.fillRect(0, 0, W, H);
 
-  // Warm low-angle solar highlight matching SUN direction
-  const sx = (Math.atan2(sunDir.z, sunDir.x) / (Math.PI * 2) + 0.5) * W;
-  const sy = (0.5 - Math.asin(sunDir.y) / Math.PI) * H;
+  const sx = (Math.atan2(dir.z, dir.x) / (Math.PI * 2) + 0.5) * W;
+  const sy = (0.5 - Math.asin(dir.y) / Math.PI) * H;
   for (const ox of [-W, 0, W]) {
     const cx = sx + ox;
     const glow = g.createRadialGradient(cx, sy, 2, cx, sy, 150);
-    glow.addColorStop(0, 'rgba(255, 238, 198, 0.96)');
-    glow.addColorStop(0.2, 'rgba(255, 222, 168, 0.52)');
-    glow.addColorStop(0.55, 'rgba(255, 206, 148, 0.16)');
-    glow.addColorStop(1, 'rgba(255, 206, 148, 0)');
+    for (const [stop, col] of preset.envGlow) glow.addColorStop(stop, col);
     g.fillStyle = glow;
     g.fillRect(0, 0, W, H);
   }
@@ -131,26 +128,32 @@ function createSkyEnvironment() {
   const env = pmrem.fromEquirectangular(sky).texture;
   sky.dispose();
   pmrem.dispose();
+  envCache.set(key, env);
   return env;
 }
-scene.environment = createSkyEnvironment();
-scene.environmentIntensity = 0.78;
+scene.environment = getSkyEnvironment('sunset');
+scene.environmentIntensity = LIGHTING_PRESETS.sunset.envIntensity;
 
-// Balanced golden-hour 3-point lighting: warm low sun + cool pastel sky fill keeps greens natural
-const sunLight = new THREE.DirectionalLight(0xffcf94, 2.85);
+// Balanced 3-point outdoor lighting
+const sunLight = new THREE.DirectionalLight(LIGHTING_PRESETS.sunset.sunColor, LIGHTING_PRESETS.sunset.sunIntensity);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(2048, 2048);
 sunLight.shadow.bias = -0.00025;
 
-const hemiLight = new THREE.HemisphereLight(0xa4c4e8, 0x826d54, 0.85);
+const hemiLight = new THREE.HemisphereLight(
+  LIGHTING_PRESETS.sunset.hemiSky,
+  LIGHTING_PRESETS.sunset.hemiGround,
+  LIGHTING_PRESETS.sunset.hemiIntensity
+);
 
-const fillLight = new THREE.DirectionalLight(0x9cbce2, 0.42);
-fillLight.position.set(36, 16, -28);
+const fillLight = new THREE.DirectionalLight(LIGHTING_PRESETS.sunset.fillColor, LIGHTING_PRESETS.sunset.fillIntensity);
+fillLight.position.set(...LIGHTING_PRESETS.sunset.fillPos);
 
 scene.add(sunLight, sunLight.target, hemiLight, fillLight);
 
-// Optional post-processing pipeline (toggled off by default so laptops stay at smooth 60 FPS).
-let postFxEnabled = false;
+// Post-processing pipeline controlled by LOW / MEDIUM / HIGH / ULTRA quality presets.
+let useComposer = QUALITY_PRESETS[currentQualityKey].useComposer;
+let currentWindStrength = QUALITY_PRESETS[currentQualityKey].windStrength;
 const renderTarget = new THREE.WebGLRenderTarget(
   window.innerWidth,
   window.innerHeight,
@@ -211,66 +214,236 @@ const uav = createUavController({
   fpp,
 });
 
-// Buttons for the newer places, in the same bar as the visit mode's own.
-const navBar = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Map View')?.parentElement;
-for (const [label, key] of [['Medical Centre', 'medical'], ['Canteen Garden', 'hangout'], ['Central Field', 'field'], ['Goal Chattar', 'chattar'],
-  ['Covered Walkway', 'walkway'], ['Mural', 'mural'], ['Auditorium', 'auditorium'], ['Academic Bldg 5', 'academic5'], ['Building Site', 'construction'],
-  ['Central Library', 'library'], ['EEE / ME Building', 'eme'], ['Student Halls', 'halls'], ['Sufia Kamal Hall', 'sufiaKamal'], ['Playground', 'playground'],
-  ['Gymnasium', 'gym'], ['TSC', 'tsc'], ['Whole Campus', 'overview']]) {
-  if (!navBar) break;
-  const b = navBar.lastElementChild.cloneNode();
-  b.textContent = label;
-  b.addEventListener('click', () => {
-    if (uav.isActive()) uav.setActive(false);
-    // the overview is an aerial view, so leave the visit mode the way Map View does
-    if (key === 'overview' && fpp.isActive()) fpp.setActive(false);
-    fpp.teleportTo(key);
-  });
-  navBar.insertBefore(b, navBar.lastElementChild);
+// Top navigation bar: Fly UAV -> Start Race -> Enter FPP Visit -> Locations dropdown -> Quality Settings dropdown
+const navBar = fpp.hud;
+const LOCATIONS = [
+  ['Main Gate', 'gate'],
+  ['IT Incubator', 'incubator'],
+  ['Medical Centre', 'medical'],
+  ['Canteen Garden', 'hangout'],
+  ['Central Field', 'field'],
+  ['Goal Chattar', 'chattar'],
+  ['Covered Walkway', 'walkway'],
+  ['Mural', 'mural'],
+  ['Auditorium', 'auditorium'],
+  ['Academic Bldg 5', 'academic5'],
+  ['Building Site', 'construction'],
+  ['Central Library', 'library'],
+  ['EEE / ME Building', 'eme'],
+  ['Student Halls', 'halls'],
+  ['Sufia Kamal Hall', 'sufiaKamal'],
+  ['Playground', 'playground'],
+  ['Gymnasium', 'gym'],
+  ['TSC', 'tsc'],
+  ['Whole Campus', 'overview'],
+  ['Map View', 'map'],
+];
+
+const openDropdowns = new Set();
+function closeAllDropdowns() {
+  for (const d of openDropdowns) d.classList.remove('is-open');
+  openDropdowns.clear();
 }
+window.addEventListener('pointerdown', (e) => {
+  if (!e.target?.closest?.('.cuet-dropdown')) closeAllDropdowns();
+});
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape') closeAllDropdowns();
+});
+
+let uavBtn = null;
+let qualityBtn = null;
+const qualityItemEls = new Map();
+const skyItemEls = new Map();
+
 if (navBar) {
-  for (const existing of navBar.querySelectorAll('button')) {
-    existing.addEventListener('click', () => {
-      if (uav.isActive()) uav.setActive(false);
-    });
-  }
-  const uavBtn = navBar.lastElementChild.cloneNode();
+  fpp.toggleBtn.addEventListener('click', () => {
+    closeAllDropdowns();
+    if (uav.isActive()) {
+      uav.setActive(false);
+      uavBtn?.classList.remove('is-active');
+    }
+  });
+
+  // 1. Fly UAV
+  uavBtn = document.createElement('button');
+  uavBtn.className = 'cuet-btn cuet-btn--uav';
   uavBtn.textContent = 'Fly UAV (U)';
-  uavBtn.addEventListener('click', () => uav.toggle());
-  const raceBtn = navBar.lastElementChild.cloneNode();
+  uavBtn.addEventListener('click', (e) => {
+    closeAllDropdowns();
+    uav.toggle();
+    uavBtn.classList.toggle('is-active', uav.isActive());
+    e.currentTarget.blur();
+  });
+
+  // 2. Start Race
+  const raceBtn = document.createElement('button');
+  raceBtn.className = 'cuet-btn cuet-btn--race';
   raceBtn.textContent = 'Start Race';
-  raceBtn.addEventListener('click', () => uav.startRace());
-  navBar.insertBefore(raceBtn, navBar.firstElementChild);
-  navBar.insertBefore(uavBtn, navBar.firstElementChild);
+  raceBtn.addEventListener('click', (e) => {
+    closeAllDropdowns();
+    uav.startRace();
+    uavBtn.classList.toggle('is-active', uav.isActive());
+    e.currentTarget.blur();
+  });
+
+  // 3. Enter FPP Visit is fpp.toggleBtn (already inside navBar)
+  navBar.insertBefore(raceBtn, fpp.toggleBtn);
+  navBar.insertBefore(uavBtn, raceBtn);
+
+  // 4. Locations dropdown
+  const locDropdown = document.createElement('div');
+  locDropdown.className = 'cuet-dropdown';
+  const locBtn = document.createElement('button');
+  locBtn.className = 'cuet-btn';
+  locBtn.textContent = 'Locations \u25BE';
+  const locMenu = document.createElement('div');
+  locMenu.className = 'cuet-dropdown-menu cuet-dropdown-menu--locations';
+
+  for (const [label, key] of LOCATIONS) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'cuet-dropdown-item';
+    item.textContent = label;
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeAllDropdowns();
+      if (uav.isActive()) {
+        uav.setActive(false);
+        uavBtn?.classList.remove('is-active');
+      }
+      if ((key === 'overview' || key === 'map') && fpp.isActive()) fpp.setActive(false);
+      fpp.teleportTo(key);
+      locBtn.textContent = `Location: ${label} \u25BE`;
+      e.currentTarget.blur();
+    });
+    locMenu.appendChild(item);
+  }
+
+  locBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willOpen = !locDropdown.classList.contains('is-open');
+    closeAllDropdowns();
+    if (willOpen) {
+      locDropdown.classList.add('is-open');
+      openDropdowns.add(locDropdown);
+    }
+    e.currentTarget.blur();
+  });
+  locDropdown.append(locBtn, locMenu);
+  navBar.appendChild(locDropdown);
+
+  // 5. Quality Settings dropdown (Quality presets + Sky time-of-day)
+  const qualDropdown = document.createElement('div');
+  qualDropdown.className = 'cuet-dropdown';
+  qualityBtn = document.createElement('button');
+  qualityBtn.className = 'cuet-btn cuet-btn--setting';
+  qualityBtn.textContent = 'Quality: Medium \u25BE';
+  const qualMenu = document.createElement('div');
+  qualMenu.className = 'cuet-dropdown-menu';
+
+  const qualHeader = document.createElement('div');
+  qualHeader.className = 'cuet-dropdown-label';
+  qualHeader.textContent = 'Graphics Quality';
+  qualMenu.appendChild(qualHeader);
+
+  for (const key of QUALITY_ORDER) {
+    const q = QUALITY_PRESETS[key];
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'cuet-dropdown-item';
+    item.innerHTML = `<span>${q.label}</span><span data-check></span>`;
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      applyQuality(key);
+      closeAllDropdowns();
+      e.currentTarget.blur();
+    });
+    qualityItemEls.set(key, item);
+    qualMenu.appendChild(item);
+  }
+
+  const divider = document.createElement('div');
+  divider.className = 'cuet-dropdown-divider';
+  qualMenu.appendChild(divider);
+
+  const skyHeader = document.createElement('div');
+  skyHeader.className = 'cuet-dropdown-label';
+  skyHeader.textContent = 'Lighting / Sky';
+  qualMenu.appendChild(skyHeader);
+
+  for (const key of LIGHTING_ORDER) {
+    const p = LIGHTING_PRESETS[key];
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'cuet-dropdown-item';
+    item.innerHTML = `<span>${p.label}</span><span data-check></span>`;
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      applyLighting(key);
+      closeAllDropdowns();
+      e.currentTarget.blur();
+    });
+    skyItemEls.set(key, item);
+    qualMenu.appendChild(item);
+  }
+
+  qualityBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willOpen = !qualDropdown.classList.contains('is-open');
+    closeAllDropdowns();
+    if (willOpen) {
+      qualDropdown.classList.add('is-open');
+      openDropdowns.add(qualDropdown);
+    }
+    e.currentTarget.blur();
+  });
+
+  const audioDivider = document.createElement('div');
+  audioDivider.className = 'cuet-dropdown-divider';
+  qualMenu.appendChild(audioDivider);
+
+  const audioHeader = document.createElement('div');
+  audioHeader.className = 'cuet-dropdown-label';
+  audioHeader.textContent = 'Audio';
+  qualMenu.appendChild(audioHeader);
+
+  const soundItem = document.createElement('button');
+  soundItem.type = 'button';
+  soundItem.className = 'cuet-dropdown-item is-selected';
+  soundItem.innerHTML = '<span>Sound Effects</span><span data-check>\u2713</span>';
+  soundItem.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const nextMuted = !uav.sound.isMuted();
+    uav.sound.setMuted(nextMuted);
+    soundItem.classList.toggle('is-selected', !nextMuted);
+    soundItem.querySelector('[data-check]').textContent = nextMuted ? '' : '\u2713';
+    e.currentTarget.blur();
+  });
+  qualMenu.appendChild(soundItem);
+
+  qualDropdown.append(qualityBtn, qualMenu);
+  navBar.appendChild(qualDropdown);
 }
+
 window.addEventListener('keydown', (e) => {
   if (e.repeat || e.code !== 'KeyU') return;
   const tag = e.target?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+  closeAllDropdowns();
   uav.toggle();
+  uavBtn?.classList.toggle('is-active', uav.isActive());
 });
-
-if (navBar) {
-  const fxBtn = navBar.lastElementChild.cloneNode();
-  fxBtn.textContent = 'Post-FX: Off';
-  fxBtn.style.background = 'rgba(15,23,42,0.85)';
-  fxBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    postFxEnabled = !postFxEnabled;
-    fxBtn.textContent = postFxEnabled ? 'Post-FX: On' : 'Post-FX: Off';
-    fxBtn.style.background = postFxEnabled ? '#0f766e' : 'rgba(15,23,42,0.85)';
-  });
-  navBar.appendChild(fxBtn);
-}
 
 // The shadow map covers the area being looked at: tight close up, wide from afar.
 let shadowSize = 0;
 const shadowAt = new THREE.Vector3(Infinity, 0, 0);
-function followShadow() {
+function followShadow(force = false) {
   const target = uav.isActive() ? uav.getShadowTarget() : fpp.isActive() ? fpp.getShadowTarget() : controls.target;
   const reach = camera.position.distanceTo(target);
   const size = [32, 68, 135, 265].find((s) => reach < s * 0.9) ?? 265;
-  if (size === shadowSize && shadowAt.distanceTo(target) < size * 0.15) return;
+  const stepDist = currentQualityKey === 'LOW' ? size * 0.22 : uav.isActive() && size <= 32 ? 1.8 : size * 0.15;
+  if (!force && size === shadowSize && shadowAt.distanceTo(target) < stepDist) return;
   shadowSize = size;
   shadowAt.copy(target);
   const cam = sunLight.shadow.camera;
@@ -290,6 +463,8 @@ for (const map of ['map', 'normalMap', 'roughnessMap']) {
   groundMaterial[map] = groundMaterial[map].clone();
   groundMaterial[map].repeat.multiplyScalar(GROUND_SIZE);
 }
+// the clone needs its own variation, or the wide field shows the tile repeat from the air
+addMacroVariation(groundMaterial, 'outerGround', { scale: 0.012, strength: 0.14, tint: [1.08, 1.0, 0.78], tintStrength: 0.35, rough: 0.06 });
 const ground = createGroundMesh(GROUND_SIZE, -0.03, groundMaterial);
 scene.add(ground);
 
@@ -339,10 +514,104 @@ uav.physics.setColliders(createColliders({ gate: gateSite, trees: campus.childre
 const clouds = createClouds(sunDir);
 scene.add(clouds);
 
+let outerHillsGroup = null;
 // The hills arrive after the campus, which works without them.
 loadOuterHills(sunDir)
-  .then((hills) => scene.add(hills))
+  .then((hills) => {
+    outerHillsGroup = hills;
+    scene.add(hills);
+    if (currentLightingKey !== 'sunset') hills.setSunDirection?.(sunDir);
+  })
   .catch((err) => console.warn('Outer hills not loaded:', err));
+
+function applyLighting(key) {
+  const preset = LIGHTING_PRESETS[key];
+  if (!preset) return;
+  currentLightingKey = key;
+  SUN.set(...preset.sunPos);
+  sunDir.copy(SUN).normalize();
+  setFoliageSunDirection(sunDir);
+
+  sunLight.color.setHex(preset.sunColor);
+  sunLight.intensity = preset.sunIntensity;
+  hemiLight.color.setHex(preset.hemiSky);
+  hemiLight.groundColor.setHex(preset.hemiGround);
+  hemiLight.intensity = preset.hemiIntensity;
+  fillLight.color.setHex(preset.fillColor);
+  fillLight.intensity = preset.fillIntensity;
+  fillLight.position.set(...preset.fillPos);
+
+  baseFogDensity = preset.fogDensity;
+  highAltFogDensity = preset.highAltFogDensity;
+  scene.background.setHex(preset.fogColor);
+  scene.fog.color.setHex(preset.fogColor);
+  scene.environment = getSkyEnvironment(key);
+  scene.environmentIntensity = preset.envIntensity;
+  renderer.toneMappingExposure = preset.exposure;
+
+  skyDome.applyLighting(preset, sunDir);
+  atmosphericPass.applyLighting(preset, sunDir);
+  clouds.applyLighting(preset, sunDir);
+  uav.sound?.setTimeOfDay(key);
+  outerHillsGroup?.setSunDirection?.(sunDir);
+  followShadow(true);
+
+  for (const [k, el] of skyItemEls) {
+    const sel = k === key;
+    el.classList.toggle('is-selected', sel);
+    el.querySelector('[data-check]').textContent = sel ? '\u2713' : '';
+  }
+}
+
+function applyQuality(key) {
+  const q = QUALITY_PRESETS[key];
+  if (!q) return;
+  currentQualityKey = key;
+  useComposer = q.useComposer;
+  currentWindStrength = q.windStrength;
+
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.dpr));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setPixelRatio(Math.min(window.devicePixelRatio, q.composerDpr));
+  composer.setSize(window.innerWidth, window.innerHeight);
+
+  if (sunLight.shadow.mapSize.x !== q.shadowMapSize) {
+    sunLight.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
+    sunLight.shadow.map?.dispose();
+    sunLight.shadow.map = null;
+  }
+  followShadow(true);
+
+  gtaoPass.enabled = q.ao;
+  if (q.ao) {
+    gtaoPass.updateGtaoMaterial({
+      radius: 2.0,
+      distanceExponent: 1.45,
+      thickness: 1.6,
+      scale: 1.0,
+      samples: q.aoSamples,
+      distanceFallOff: 0.9,
+    });
+  }
+  bloomPass.enabled = q.bloom;
+  atmosphericPass.setShaftsEnabled(q.shafts);
+  motionBlurPass.setQualityScale(q.motionBlurScale);
+  clouds.setQualityEnabled(q.clouds);
+  setTreeLodDistances(q.treeLod[0], q.treeLod[1]);
+
+  if (qualityBtn) {
+    qualityBtn.textContent = `Quality: ${q.label} \u25BE`;
+    qualityBtn.className = key === 'LOW' ? 'cuet-btn' : 'cuet-btn cuet-btn--setting';
+  }
+  for (const [k, el] of qualityItemEls) {
+    const sel = k === key;
+    el.classList.toggle('is-selected', sel);
+    el.querySelector('[data-check]').textContent = sel ? '\u2713' : '';
+  }
+}
+
+applyLighting(currentLightingKey);
+applyQuality(currentQualityKey);
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -356,6 +625,7 @@ const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = clock.getDelta();
+  updateFoliage(clock.elapsedTime, currentWindStrength);
   uav.update(dt);
   if (!uav.isActive()) {
     if (fpp.isActive()) {
@@ -383,10 +653,12 @@ function animate() {
   clouds.update(camera);
   updateTreeDetail(camera);
   const altFactor = THREE.MathUtils.clamp((camera.position.y - 60) / 300, 0, 1);
-  scene.fog.density = THREE.MathUtils.lerp(BASE_FOG_DENSITY, 0.00038, altFactor);
-  if (postFxEnabled) {
-    // Attenuate AO at high bird's-eye altitudes so Map View stays crisp and bright
-    gtaoPass.blendIntensity = 0.54 * THREE.MathUtils.clamp(1 - (camera.position.y - 80) / 220, 0.18, 1);
+  scene.fog.density = THREE.MathUtils.lerp(baseFogDensity, highAltFogDensity, altFactor);
+  if (useComposer) {
+    if (gtaoPass.enabled) {
+      // Attenuate AO at high bird's-eye altitudes so Map View stays crisp and bright
+      gtaoPass.blendIntensity = 0.54 * THREE.MathUtils.clamp(1 - (camera.position.y - 80) / 220, 0.18, 1);
+    }
     atmosphericPass.update(camera);
     motionBlurPass.update(camera, uav, dt);
     composer.render();
@@ -419,5 +691,7 @@ if (import.meta.env.DEV) {
     mainGate,
     uav,
     followShadow,
+    applyQuality,
+    applyLighting,
   };
 }

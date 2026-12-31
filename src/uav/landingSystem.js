@@ -42,6 +42,7 @@ export function createLandingSystem(config) {
   /** Height of the surface the wheels stand on: the ground, plus the asphalt on top of it. */
   function getRunwayHeight(x, z) {
     const base = config.spawn.groundY;
+    if (!L.surfaceRippleAmp) return groundHeight(x, z) + base;
     const ripple =
       L.surfaceRippleAmp *
       (Math.sin(x * 0.45) * 0.5 + Math.cos(z * 0.28) * 0.5);

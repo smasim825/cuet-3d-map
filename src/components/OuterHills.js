@@ -84,9 +84,11 @@ function hillMaterial(surface) {
   const soil = pbrOrganicSurface({ base: [132, 80, 56], alt: [84, 52, 40], accent: [168, 128, 98], w: 256, metres: 1, freq: 6, microStrength: 0.5, seed: 223 }).map;
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.96, metalness: 0 });
   mat.name = 'outerHills';
+  const surfaceUniform = { value: surface };
+  mat.userData.surfaceUniform = surfaceUniform;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      uSurface: { value: surface },
+      uSurface: surfaceUniform,
       uGreen: { value: green },
       uSoil: { value: soil },
       uGrass: { value: campusMaterials().grass.map },
@@ -176,6 +178,11 @@ export async function loadOuterHills(sunDir) {
   const g = new THREE.Group();
   g.name = 'outerHills';
   for (let j = 0; j < TILES; j++) for (let i = 0; i < TILES; i++) { const m = hillTile(i, j, material); if (m) g.add(m); }
+  g.setSunDirection = (nextSunDir) => {
+    const prev = material.userData.surfaceUniform.value;
+    material.userData.surfaceUniform.value = surfaceTexture(nextSunDir);
+    prev?.dispose();
+  };
   g.userData.buildMs = performance.now() - start;
   return g;
 }

@@ -14,6 +14,7 @@ export function createFlightPhysics(config) {
   let accumulator = 0;
   const landing = createLandingSystem(config);
   let collisions = null; // see setColliders
+  let activeColliders = null;
   const spawnY = landing.getRunwayHeight(config.spawn.x, config.spawn.z);
 
   const state = {
@@ -95,6 +96,7 @@ export function createFlightPhysics(config) {
 
   /** Turns collision checks on, with what createColliders() returned. */
   function setColliders(colliders) {
+    activeColliders = colliders;
     collisions = createCollisionSystem({ config, colliders, getSurfaceHeight: landing.getRunwayHeight });
   }
 
@@ -120,6 +122,12 @@ export function createFlightPhysics(config) {
 
   function setHarderCollisions(enabled) {
     config.harderCollisions = Boolean(enabled);
+  }
+
+  function resetLimitations() {
+    setRacingAltitude(true);
+    setFullSpeed(false);
+    setHarderCollisions(false);
   }
 
   function togglePause() {
@@ -239,35 +247,6 @@ export function createFlightPhysics(config) {
     const bankTurn = Math.sin(state.roll) * config.bankTurnRate;
     const rudderTurn = controls.yaw * config.yawRate;
     state.heading += (rudderTurn + bankTurn) * effAuth * dt + wobbleYawRate * dt;
-  }
-
-  function handleGroundContact() {
-    state.position.y = landing.getRunwayHeight(state.position.x, state.position.z);
-    state.altitude = 0;
-
-    const hardImpact =
-      state.verticalSpeed < -config.crashVerticalSpeed ||
-      state.pitch < -config.crashMaxPitch ||
-      (Math.abs(state.roll) > config.crashMaxRoll && state.airspeed > 5.0);
-
-    if (hardImpact) {
-      state.flightState = 'CRASHED';
-      state.verticalSpeed = 0;
-      state.pitchVel = 0;
-      state.rollVel = 0;
-      state.throttle = 0;
-      state.targetThrottle = 0;
-      state.gearVel = -1.6;
-      return;
-    }
-
-    // Safe touchdown -> suspension "thud", rollout friction, ready for braking or repeat takeoff
-    state.gearVel = THREE.MathUtils.clamp(state.verticalSpeed * 0.28, -1.6, 0);
-    state.verticalSpeed = 0;
-    state.pitchVel = 0;
-    state.rollVel = 0;
-    state.flightState = 'GROUND';
-    state.rolloutTimer = 1.8;
   }
 
   function stepSimulation(controls, dt) {
@@ -540,9 +519,11 @@ export function createFlightPhysics(config) {
     reset,
     setPayload,
     setColliders,
+    getColliders: () => activeColliders,
     setRacingAltitude,
     setFullSpeed,
     setHarderCollisions,
+    resetLimitations,
     togglePause,
     update,
   };

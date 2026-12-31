@@ -2,16 +2,23 @@ import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 /*
- * Camera motion blur for fast UAV flight, part of the Post-FX chain only.
- * Each pixel is traced back to where it was one frame ago from its depth, so the
- * ground close by streaks while hills and sky stay still. The aircraft travels
- * with the camera and is left out, both as a target and as a source of colour.
+ * Speed-dependent camera motion blur for UAV flight.
+ * Driven strictly by actual aircraft airspeed (never throttle), smoothly interpolated,
+ * completely disabled when stationary (0 m/s), and masked around the aircraft + center
+ * sightline so obstacles, trees, and buildings remain crisp and identifiable.
  */
-const SHUTTER = 0.5; // share of a 1/60 s frame the shutter is open
-const FROM_SPEED = 14; // m/s airspeed where the blur begins
-const FULL_SPEED = 23;
+const SHUTTER = 0.52; // share of a 1/60 s frame the shutter is open
 const CUT = 3; // metres in one frame: a camera cut, not movement
 const AIRCRAFT = 1.3; // metres from its centre to the tail, with a margin
+
+export const MOTION_BLUR_CONFIG = {
+  stationarySpeed: 0.25, // m/s below which target blur is strictly 0
+  minSpeed: 1.5, // m/s onset of subtle low-speed motion blur
+  maxSpeed: 32.0, // m/s full high-speed motion blur
+  curvePower: 1.25, // gentle progressive ramp across low -> moderate -> high speed
+  responseRate: 6.5, // exponential smoothing rate (1/s) for accel & decel
+  maxUvSpan: 0.018, // clamp max screen streak so obstacles stay readable
+};
 
 const MotionBlurShader = {
   name: 'MotionBlurShader',
@@ -40,7 +47,7 @@ const MotionBlurShader = {
     uniform vec4 uCraft;
     varying vec2 vUv;
     const int TAPS = 8;
-    const float LONGEST = 0.02; // of the screen
+    const float LONGEST = ${MOTION_BLUR_CONFIG.maxUvSpan.toFixed(4)}; // of the screen
 
     // 1 where this depth sample belongs to the aircraft
     float craft(vec2 uv, float depth) {
@@ -57,9 +64,11 @@ const MotionBlurShader = {
 
       vec4 before = uToPrevious * vec4(vec3(vUv, depth) * 2.0 - 1.0, 1.0);
       if (before.w <= 0.0) return;
-      vec2 travel = (vUv - (before.xy / before.w * 0.5 + 0.5)) * uStrength;
+      // Keep dead-center flight sightline slightly sharper while peripheral terrain streaks cinematically
+      float radial = mix(0.58, 1.0, smoothstep(0.08, 0.55, length(vUv - vec2(0.5))));
+      vec2 travel = (vUv - (before.xy / before.w * 0.5 + 0.5)) * (uStrength * radial);
       float len = length(travel);
-      if (len < 0.0004) return;
+      if (len < 0.00035) return;
       travel *= min(1.0, LONGEST / len);
 
       // shifting the taps per pixel turns ghost copies into a smooth streak
@@ -90,20 +99,53 @@ export function createMotionBlurPass(depthTexture) {
   const lastPosition = new THREE.Vector3();
   const centre = new THREE.Vector3();
   let lastTime = -Infinity;
+  let smoothedStrength = 0;
+  let qualityScale = 1.0;
+
+  pass.setQualityScale = (scale) => {
+    qualityScale = Math.max(0, Number(scale) || 0);
+    if (qualityScale === 0) {
+      smoothedStrength = 0;
+      pass.enabled = false;
+    }
+  };
+
+  pass.getStrength = () => smoothedStrength;
 
   pass.update = (camera, uav, dt) => {
     camera.updateMatrixWorld();
     current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    const now = performance.now();
+    const now = typeof performance !== 'undefined' ? performance.now() : lastTime + dt * 1000;
     // no history after a pause, a camera change or a reset
     const steady = now - lastTime < 120 && camera.position.distanceTo(lastPosition) < CUT;
-    const speed = uav.isActive() ? uav.physics.state.airspeed : 0;
-    const strength = steady ? THREE.MathUtils.smoothstep(speed, FROM_SPEED, FULL_SPEED) : 0;
+    const active = Boolean(uav?.isActive?.()) && !uav?.physics?.state?.paused;
+    const speed = active ? (uav.physics.state.airspeed || 0) : 0;
 
-    pass.enabled = strength > 0.01;
+    let targetStrength = 0;
+    if (steady && qualityScale > 0 && speed >= MOTION_BLUR_CONFIG.stationarySpeed) {
+      const span = Math.max(0.1, MOTION_BLUR_CONFIG.maxSpeed - MOTION_BLUR_CONFIG.minSpeed);
+      const t = THREE.MathUtils.clamp((speed - MOTION_BLUR_CONFIG.minSpeed) / span, 0, 1);
+      // Even between stationarySpeed (0.25) and minSpeed (1.5), provide ultra-faint onset
+      const lowWhisper = speed < MOTION_BLUR_CONFIG.minSpeed
+        ? ((speed - MOTION_BLUR_CONFIG.stationarySpeed) / Math.max(0.1, MOTION_BLUR_CONFIG.minSpeed - MOTION_BLUR_CONFIG.stationarySpeed)) * 0.03
+        : 0.03 + 0.97 * Math.pow(t, MOTION_BLUR_CONFIG.curvePower);
+      targetStrength = lowWhisper * qualityScale;
+    }
+
+    if (!steady || qualityScale === 0) {
+      smoothedStrength = 0;
+    } else {
+      const blend = 1 - Math.exp(-MOTION_BLUR_CONFIG.responseRate * Math.min(Math.max(dt, 1e-4), 0.1));
+      smoothedStrength += (targetStrength - smoothedStrength) * blend;
+      if (speed < MOTION_BLUR_CONFIG.stationarySpeed && smoothedStrength < 0.004) {
+        smoothedStrength = 0;
+      }
+    }
+
+    pass.enabled = smoothedStrength > 0.003;
     if (pass.enabled) {
       // the same streak length at 30, 60 or 120 frames per second
-      u.uStrength.value = strength * SHUTTER * Math.min(2, 1 / 60 / Math.max(dt, 1e-3));
+      u.uStrength.value = smoothedStrength * SHUTTER * Math.min(2, 1 / 60 / Math.max(dt, 1e-3));
       u.uToPrevious.value.copy(current).invert().premultiply(previous);
       u.uNear.value = camera.near;
       u.uFar.value = camera.far;
@@ -118,6 +160,8 @@ export function createMotionBlurPass(depthTexture) {
         const radius = (AIRCRAFT / ahead) * camera.projectionMatrix.elements[5] * 0.5;
         u.uCraft.value.set(centre.x * 0.5 + 0.5, centre.y * 0.5 + 0.5, radius, ahead);
       }
+    } else {
+      u.uStrength.value = 0;
     }
     previous.copy(current);
     lastPosition.copy(camera.position);

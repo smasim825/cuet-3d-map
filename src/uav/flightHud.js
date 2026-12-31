@@ -9,7 +9,6 @@ const STATE_COLORS = {
   TOUCHDOWN: '#fbbf24',
   ROLLOUT: '#60a5fa',
   LANDED: '#4ade80',
-  LANDING: '#38bdf8',
   CRASHED: '#f87171',
 };
 
@@ -32,25 +31,26 @@ export function createFlightHud({
 } = {}) {
   const root = document.createElement('div');
   root.id = 'uav-flight-hud';
-  root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:20;display:none;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;';
+  root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:20;display:none;font-family:var(--ui-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);';
 
-  // Top-center compact flight state + camera mode pill (sits cleanly below the campus nav bar)
+  const setText = (node, text) => {
+    if (node.textContent !== text) node.textContent = text;
+  };
+
+  // Top-center compact flight state + camera mode pill
   const topPill = document.createElement('div');
+  topPill.className = 'uav-hud-card';
   topPill.style.cssText = [
     'position:fixed',
-    'top:84px',
+    'top:52px',
     'left:50%',
     'transform:translateX(-50%)',
     'display:flex',
     'align-items:center',
     'gap:10px',
-    'padding:6px 14px',
+    'padding:5px 14px',
     'border-radius:999px',
-    'background:rgba(15,23,42,0.72)',
-    'backdrop-filter:blur(6px)',
-    'border:1px solid rgba(255,255,255,0.14)',
-    'color:#f1f5f9',
-    'font-size:12px',
+    'font-size:11.5px',
     'letter-spacing:0.04em',
   ].join(';');
 
@@ -108,20 +108,15 @@ export function createFlightHud({
 
   // Bottom-left telemetry panel with graphical airspeed & throttle bars
   const panel = document.createElement('div');
+  panel.className = 'uav-hud-card';
   panel.style.cssText = [
     'position:fixed',
-    'left:16px',
-    'bottom:16px',
-    'width:292px',
-    'padding:12px 14px',
-    'border-radius:12px',
-    'background:rgba(15,23,42,0.78)',
-    'backdrop-filter:blur(8px)',
-    'border:1px solid rgba(255,255,255,0.14)',
-    'color:#f1f5f9',
-    'font-size:11.5px',
-    'line-height:1.4',
-    'box-shadow:0 8px 24px rgba(0,0,0,0.28)',
+    'left:14px',
+    'bottom:14px',
+    'width:286px',
+    'padding:11px 13px',
+    'font-size:11px',
+    'line-height:1.38',
   ].join(';');
 
   panel.innerHTML = `
@@ -165,7 +160,7 @@ export function createFlightHud({
     </div>
     <label style="display:flex;align-items:center;gap:7px;margin-bottom:7px;font-size:11px;pointer-events:auto;cursor:pointer;user-select:none;opacity:0.9;">
       <input type="checkbox" data-racing-alt ${initialRacingAltitude ? 'checked' : ''} style="cursor:pointer;accent-color:#f59e0b;"/>
-      <span>Racing Altitude (8m)</span>
+      <span>Altitude Limit (8m)</span>
     </label>
     <div style="opacity:0.62;font-size:10px;border-top:1px solid rgba(255,255,255,0.1);padding-top:6px;">
       W/S thr/brake &middot; Arrows pitch/turn &middot; Space airbrake<br/>
@@ -175,21 +170,16 @@ export function createFlightHud({
 
   // Top-right "Remove Limitations" toggle box
   const limitsPanel = document.createElement('div');
+  limitsPanel.className = 'uav-hud-card';
   limitsPanel.style.cssText = [
     'position:fixed',
-    'top:84px',
-    'right:16px',
-    'width:218px',
-    'padding:10px 13px',
-    'border-radius:12px',
-    'background:rgba(15,23,42,0.78)',
-    'backdrop-filter:blur(8px)',
-    'border:1px solid rgba(255,255,255,0.14)',
-    'color:#f1f5f9',
-    'font-size:11.5px',
-    'line-height:1.4',
+    'top:14px',
+    'right:14px',
+    'width:212px',
+    'padding:10px 12px',
+    'font-size:11px',
+    'line-height:1.38',
     'pointer-events:auto',
-    'box-shadow:0 8px 24px rgba(0,0,0,0.28)',
   ].join(';');
 
   limitsPanel.innerHTML = `
@@ -216,20 +206,16 @@ export function createFlightHud({
 
   // Top-left Race Progression & Timer box (matches screenshot layout)
   const racePanel = document.createElement('div');
+  racePanel.className = 'uav-hud-card';
   racePanel.style.cssText = [
     'position:fixed',
-    'top:84px',
-    'left:16px',
-    'width:214px',
-    'padding:10px 13px',
-    'border-radius:12px',
-    'background:rgba(15,23,42,0.82)',
-    'backdrop-filter:blur(8px)',
-    'border:1px solid rgba(34,211,238,0.3)',
-    'color:#f8fafc',
+    'top:52px',
+    'left:14px',
+    'width:210px',
+    'padding:10px 12px',
+    'border-color:rgba(34,211,238,0.3)',
     'display:none',
     'pointer-events:auto',
-    'box-shadow:0 8px 24px rgba(0,0,0,0.32)',
   ].join(';');
   racePanel.innerHTML = `
     <div style="font-size:10px;font-weight:700;letter-spacing:0.08em;color:#facc15;margin-bottom:3px;">RACE PROGRESSION</div>
@@ -395,17 +381,17 @@ export function createFlightHud({
 
   function update(state, config, cameraMode, raceState = null) {
     const color = STATE_COLORS[state.flightState] ?? '#e2e8f0';
-    stateBadge.textContent = state.paused ? `${state.flightState} · PAUSED` : state.flightState;
+    setText(stateBadge, state.paused ? `${state.flightState} · PAUSED` : state.flightState);
     stateBadge.style.color = color;
     stateBadge.style.background = `${color}28`;
 
-    camBadge.textContent = `CAM: ${cameraMode}`;
+    setText(camBadge, `CAM: ${cameraMode}`);
     if (state.flightState === 'CRASHED') {
       alertSpan.style.display = 'inline';
-      alertSpan.textContent = state.collision ? 'COLLISION' : 'Press R to reset';
+      setText(alertSpan, state.collision ? 'COLLISION' : 'Press R to reset');
     } else if (state.flightState !== 'GROUND' && state.airspeed < config.stallSpeed) {
       alertSpan.style.display = 'inline';
-      alertSpan.textContent = 'STALL';
+      setText(alertSpan, 'STALL');
     } else {
       alertSpan.style.display = 'none';
     }
@@ -418,7 +404,7 @@ export function createFlightHud({
     const toPct = Math.min(100, (config.takeoffSpeed / maxBarSpd) * 100);
     const thrPct = Math.min(100, Math.max(0, state.throttle * 100));
 
-    el.spd.textContent = `${state.airspeed.toFixed(1)} m/s`;
+    setText(el.spd, `${state.airspeed.toFixed(1)} m/s`);
     el.spdFill.style.width = `${spdPct.toFixed(1)}%`;
     el.spdFill.style.background =
       state.flightState !== 'GROUND' && state.airspeed < config.stallSpeed
@@ -429,28 +415,30 @@ export function createFlightHud({
     el.stallZone.style.width = `${stallPct.toFixed(1)}%`;
     el.toTick.style.left = `${toPct.toFixed(1)}%`;
 
-    el.thr.textContent = `${thrPct.toFixed(0)}%`;
+    setText(el.thr, `${thrPct.toFixed(0)}%`);
     el.thrFill.style.width = `${thrPct.toFixed(1)}%`;
 
     const vsSign = state.verticalSpeed >= 0 ? '+' : '';
-    el.alt.textContent = `${state.altitude.toFixed(1)} m`;
-    el.vs.textContent = `${vsSign}${state.verticalSpeed.toFixed(1)} m/s`;
-    el.pitch.textContent = `${THREE.MathUtils.radToDeg(state.pitch).toFixed(1)}°`;
-    el.roll.textContent = `${THREE.MathUtils.radToDeg(state.roll).toFixed(1)}°`;
-    el.gnd.textContent = `${(state.groundSpeed ?? state.airspeed).toFixed(1)} m/s`;
-    el.brk.textContent = `${((state.brakeInput ?? 0) * 100).toFixed(0)}%`;
-    el.tdvs.textContent =
+    setText(el.alt, `${state.altitude.toFixed(1)} m`);
+    setText(el.vs, `${vsSign}${state.verticalSpeed.toFixed(1)} m/s`);
+    setText(el.pitch, `${THREE.MathUtils.radToDeg(state.pitch).toFixed(1)}°`);
+    setText(el.roll, `${THREE.MathUtils.radToDeg(state.roll).toFixed(1)}°`);
+    setText(el.gnd, `${(state.groundSpeed ?? state.airspeed).toFixed(1)} m/s`);
+    setText(el.brk, `${((state.brakeInput ?? 0) * 100).toFixed(0)}%`);
+    setText(
+      el.tdvs,
       state.touchdownVs === null || state.touchdownVs === undefined
         ? '—'
-        : `${state.touchdownVs.toFixed(2)} m/s`;
-    el.res.textContent = state.landingResult || '—';
+        : `${state.touchdownVs.toFixed(2)} m/s`
+    );
+    setText(el.res, state.landingResult || '—');
     const x = state.position.x;
     const z = state.position.z;
     const hdg = ((Math.round(THREE.MathUtils.radToDeg(state.heading)) % 360) + 360) % 360;
     lastCoords.x = x;
     lastCoords.z = z;
     lastCoords.hdg = hdg;
-    el.pos.textContent = `X: ${x.toFixed(1)}  Z: ${z.toFixed(1)}  HDG: ${hdg}°`;
+    setText(el.pos, `X: ${x.toFixed(1)}  Z: ${z.toFixed(1)}  HDG: ${hdg}°`);
     const resultColor =
       state.landingResult === 'SUCCESSFUL LANDING'
         ? '#4ade80'
@@ -467,24 +455,29 @@ export function createFlightHud({
 
     // Race progression panel & Start/Exit toggle sync
     raceActiveNow = Boolean(raceState?.active);
-    raceToggleBtn.textContent = raceActiveNow ? 'Exit Race' : 'Start Race';
+    setText(raceToggleBtn, raceActiveNow ? 'Exit Race' : 'Start Race');
     if (raceActiveNow) {
       racePanel.style.display = 'block';
-      el.racePct.textContent = `${raceState.progressPct}%`;
-      el.raceCount.textContent = `${raceState.currentRing} / ${raceState.totalRings}`;
-      el.raceTime.textContent = raceState.formattedTime;
+      setText(el.racePct, `${raceState.progressPct}%`);
+      setText(el.raceCount, `${raceState.currentRing} / ${raceState.totalRings}`);
+      setText(el.raceTime, raceState.formattedTime);
       if (raceState.status === 'READY') {
-        el.raceSub.textContent = raceState.formattedBest
-          ? `PRESS W · BEST ${raceState.formattedBest}`
-          : 'PRESS W TO START';
+        setText(
+          el.raceSub,
+          raceState.formattedBest ? `PRESS W · BEST ${raceState.formattedBest}` : 'PRESS W TO START'
+        );
       } else if (raceState.status === 'FINISHED') {
-        el.raceSub.textContent = raceState.formattedBest
-          ? `FINISHED · BEST ${raceState.formattedBest}`
-          : 'RACE COMPLETE!';
+        setText(
+          el.raceSub,
+          raceState.formattedBest ? `FINISHED · BEST ${raceState.formattedBest}` : 'RACE COMPLETE!'
+        );
       } else {
-        el.raceSub.textContent = raceState.formattedBest
-          ? `NEXT #${raceState.currentRing + 1} · BEST ${raceState.formattedBest}`
-          : `NEXT: RING #${raceState.currentRing + 1}`;
+        setText(
+          el.raceSub,
+          raceState.formattedBest
+            ? `NEXT #${raceState.currentRing + 1} · BEST ${raceState.formattedBest}`
+            : `NEXT: RING #${raceState.currentRing + 1}`
+        );
       }
     } else {
       racePanel.style.display = 'none';
@@ -493,28 +486,44 @@ export function createFlightHud({
     // Touchdown / grazing / race notification banner
     if (state.landingResult && state.notificationTimer > 0) {
       banner.style.display = 'block';
-      el.bannerTitle.textContent = state.collision ? 'COLLISION — Press R to Reset' : state.landingResult;
+      setText(el.bannerTitle, state.collision ? 'COLLISION — Press R to Reset' : state.landingResult);
       el.bannerTitle.style.color = resultColor;
-      el.bannerSub.textContent =
+      setText(
+        el.bannerSub,
         state.landingResult === 'CRASHED'
           ? `${state.landingReason} — Press R to reset`
-          : state.landingReason;
+          : state.landingReason
+      );
     } else if (raceActiveNow && raceState.toastText && raceState.toastTimer > 0) {
       banner.style.display = 'block';
-      el.bannerTitle.textContent = raceState.toastText;
+      setText(el.bannerTitle, raceState.toastText);
       el.bannerTitle.style.color = raceState.status === 'FINISHED' ? '#facc15' : '#22d3ee';
-      el.bannerSub.textContent =
+      setText(
+        el.bannerSub,
         raceState.status === 'FINISHED' && raceState.formattedBest
           ? `Best time: ${raceState.formattedBest}`
-          : '';
+          : ''
+      );
     } else {
       banner.style.display = 'none';
     }
+  }
+
+  function setLimitations({
+    racingAltitude = true,
+    fullSpeed = false,
+    harderCollisions = false,
+  } = {}) {
+    racingCheckbox.checked = Boolean(racingAltitude);
+    unlimAltCheckbox.checked = !racingAltitude;
+    fullSpdCheckbox.checked = Boolean(fullSpeed);
+    hardColCheckbox.checked = Boolean(harderCollisions);
+    syncMasterState();
   }
 
   function dispose() {
     root.remove();
   }
 
-  return { setVisible, update, dispose };
+  return { setVisible, setLimitations, update, dispose };
 }

@@ -52,8 +52,62 @@ function crownGeometry(detail = 2) {
 
 // Crowns become simpler with distance, at sizes where the outline barely changes.
 const CELL = 100; // metres; each square of trees is skipped when out of view
-const NEAR = 230;
-const FAR = 480;
+let NEAR = 230;
+let FAR = 480;
+let treeLodDirty = true;
+const lastTreeCamPos = new THREE.Vector3(Infinity, Infinity, Infinity);
+
+/** Lets graphics quality presets move the crown detail distances. */
+export function setTreeLodDistances(near, far) {
+  NEAR = near;
+  FAR = far;
+  treeLodDirty = true;
+}
+
+/*
+ * Tree shapes. Each tree keeps its traced position and size; its shape is picked
+ * from its position, so the layout stays the same on every load.
+ * lumps: [x, y, z, radius] per unit of size; trunk: height per unit of size.
+ */
+const ARCHETYPES = [
+  { weight: 0.4, trunk: 5.2, hue: 0, flat: 0.86, lumps: [[0, 7.4, 0, 3.1], [-1.7, 6.1, 1, 2.3], [1.8, 6.3, -0.8, 2.4]] }, // round broadleaf
+  { weight: 0.2, trunk: 6.4, hue: -0.015, flat: 1.05, lumps: [[0, 9.6, 0, 2.2], [0.3, 7.8, 0.2, 2.6], [-0.2, 6.2, -0.3, 2.4]] }, // tall ovoid
+  { weight: 0.25, trunk: 4.6, hue: 0.02, flat: 0.7, lumps: [[0, 6.6, 0, 3.4], [-2.4, 6.0, 1.2, 2.5], [2.5, 6.1, -1.0, 2.6], [0.4, 6.4, 2.4, 2.2]] }, // wide and flat
+  { weight: 0.15, trunk: 4.0, hue: 0.035, flat: 0.92, lumps: [[0, 5.6, 0, 2.4], [-1.1, 4.9, 0.6, 1.8], [1.1, 5.0, -0.6, 1.8]] }, // compact
+];
+const hash2 = (e, n) => {
+  const s = Math.sin(e * 12.9898 + n * 78.233) * 43758.5453;
+  return s - Math.floor(s);
+};
+function archetypeAt(p) {
+  let h = hash2(p[0], p[1]);
+  for (const a of ARCHETYPES) {
+    if (h < a.weight) return a;
+    h -= a.weight;
+  }
+  return ARCHETYPES[0];
+}
+
+/** One tree: a trunk and a few crown lumps, shaped by its archetype. */
+function placeTree(o, p, size, shade, trunks, crowns, tints) {
+  const a = archetypeAt(p);
+  const vary = hash2(p[1] + 3.1, p[0] - 7.7);
+  const h = a.trunk * size;
+  o.rotation.set(0, 0, 0);
+  o.position.set(p[0], h / 2, -p[1]);
+  o.scale.set(size, h, size);
+  o.updateMatrix();
+  trunks.push(o.matrix.clone());
+  a.lumps.forEach(([x, y, z, s], i) => {
+    o.position.set(p[0] + x * size, y * size, -p[1] + z * size);
+    o.rotation.set(shade * 3, shade * 6 + x, 0);
+    o.scale.set(s * size, s * size * a.flat, s * size);
+    o.updateMatrix();
+    crowns.push(o.matrix.clone());
+    // the top lump catches more sun; each tree has its own green
+    tints.push(new THREE.Color().setHSL(0.25 + shade * 0.07 + a.hue, 0.4 + vary * 0.12, 0.28 + ((shade * 7) % 1) * 0.12 + (i === 0 ? 0.025 : 0)));
+  });
+}
 const MARGIN = 12; // keeps a crown from flickering between two shapes
 const woods = [];
 let shapes;
@@ -84,8 +138,11 @@ function addWood(g, name, trunkGeometry, timber, leaf, finest, trunks, crowns, t
   }
 }
 
-/** Picks the crown shape of each square of trees; call once per frame. */
+/** Picks the crown shape of each square of trees; gated by camera movement. */
 export function updateTreeDetail(camera) {
+  if (!treeLodDirty && camera.position.distanceToSquared(lastTreeCamPos) < 16) return;
+  treeLodDirty = false;
+  lastTreeCamPos.copy(camera.position);
   for (const wood of woods) {
     const { center, radius } = wood.leaves.boundingSphere;
     const d = camera.position.distanceTo(center) - radius;
@@ -138,22 +195,7 @@ export function createTrees(materials) {
   const r = rng(2024);
   const [trunks, crowns, tints] = [[], [], []];
   const o = new THREE.Object3D();
-  const addTree = (p, size, shade) => {
-    const h = 5.2 * size;
-    o.rotation.set(0, 0, 0);
-    o.position.set(p[0], h / 2, -p[1]);
-    o.scale.set(size, h, size);
-    o.updateMatrix();
-    trunks.push(o.matrix.clone());
-    for (const [x, y, z, s] of [[0, 7.4, 0, 3.1], [-1.7, 6.1, 1, 2.3], [1.8, 6.3, -0.8, 2.4]]) {
-      o.position.set(p[0] + x * size, y * size, -p[1] + z * size);
-      o.rotation.set(shade * 3, shade * 6 + x, 0);
-      o.scale.set(s * size, s * size * 0.86, s * size);
-      o.updateMatrix();
-      crowns.push(o.matrix.clone());
-      tints.push(new THREE.Color().setHSL(0.25 + shade * 0.07, 0.45, 0.3 + ((shade * 7) % 1) * 0.12));
-    }
-  };
+  const addTree = (p, size, shade) => placeTree(o, p, size, shade, trunks, crowns, tints);
   for (const { outline, spacing } of canopy) {
     const [es, ns] = [outline.map((p) => p[0]), outline.map((p) => p[1])];
     for (let e = Math.min(...es); e < Math.max(...es); e += spacing) {
@@ -186,22 +228,7 @@ export function createNorthTrees(materials) {
   const leaf = createFoliageMaterial();
   const o = new THREE.Object3D();
   const emit = (name, detail, ...lists) => addWood(g, name, trunk, materials.timber, leaf, detail, ...lists);
-  const tree = (p, size, shade, trunks, crowns, tints) => {
-    const h = 5.2 * size;
-    o.rotation.set(0, 0, 0);
-    o.position.set(p[0], h / 2, -p[1]);
-    o.scale.set(size, h, size);
-    o.updateMatrix();
-    trunks.push(o.matrix.clone());
-    for (const [x, y, z, s] of [[0, 7.4, 0, 3.1], [-1.7, 6.1, 1, 2.3], [1.8, 6.3, -0.8, 2.4]]) {
-      o.position.set(p[0] + x * size, y * size, -p[1] + z * size);
-      o.rotation.set(shade * 3, shade * 6 + x, 0);
-      o.scale.set(s * size, s * size * 0.86, s * size);
-      o.updateMatrix();
-      crowns.push(o.matrix.clone());
-      tints.push(new THREE.Color().setHSL(0.25 + shade * 0.07, 0.45, 0.3 + ((shade * 7) % 1) * 0.12));
-    }
-  };
+  const tree = (p, size, shade, trunks, crowns, tints) => placeTree(o, p, size, shade, trunks, crowns, tints);
   const canopyLists = [[], [], []];
   northCanopy.forEach(({ outline, spacing }, k) => {
     const r = rng(4000 + k * 37);

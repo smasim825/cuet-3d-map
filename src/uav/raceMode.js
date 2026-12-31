@@ -146,52 +146,6 @@ export function formatRaceTime(seconds) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
 }
 
-function readBestTime() {
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(BEST_TIME_KEY);
-    if (!raw) return null;
-    const ms = Number(raw);
-    return Number.isFinite(ms) && ms > 0 ? ms / 1000 : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveBestTime(seconds) {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(BEST_TIME_KEY, String(Math.round(seconds * 1000)));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-let audioCtx = null;
-function playBeep(freq = 660, duration = 0.09, gainPeak = 0.08) {
-  try {
-    if (typeof window === 'undefined') return;
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    if (!audioCtx) audioCtx = new AC();
-    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-    const now = audioCtx.currentTime;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, now);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start(now);
-    osc.stop(now + duration + 0.02);
-  } catch {
-    // ignore audio errors
-  }
-}
-
 /** Builds a flat V-chevron geometry pointing along -Z (matches cyan racing guide arrows). */
 function createChevronGeometry() {
   const halfW = 1.15;
@@ -214,12 +168,33 @@ function createChevronGeometry() {
   return geom;
 }
 
+function readBestTime() {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(BEST_TIME_KEY);
+    if (!raw) return null;
+    const ms = Number(raw);
+    return Number.isFinite(ms) && ms > 0 ? ms / 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveBestTime(seconds) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(BEST_TIME_KEY, String(Math.round(seconds * 1000)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 /**
  * 15-ring UAV checkpoint race mode with glowing cyan road chevron guide arrows,
  * millisecond timer triggered by first W press, swept plane-crossing detection,
  * and best-time persistence in localStorage.
  */
-export function createRaceMode({ scene, spawn = { x: 2.0, z: -22.0 } } = {}) {
+export function createRaceMode({ scene, spawn = { x: 2.0, z: -22.0 }, sound = null } = {}) {
   const group = new THREE.Group();
   group.name = 'uav-race-course';
   group.visible = false;
@@ -271,6 +246,7 @@ export function createRaceMode({ scene, spawn = { x: 2.0, z: -22.0 } } = {}) {
 
   // ---- Build glowing cyan road chevron guide arrows strictly along campus road centerlines ----
   const chevronSamples = [];
+  const legChevrons = RACE_LEG_PATHS.map(() => []);
   const dummy = new THREE.Object3D();
 
   for (let legIndex = 0; legIndex < RACE_LEG_PATHS.length; legIndex++) {
@@ -293,6 +269,7 @@ export function createRaceMode({ scene, spawn = { x: 2.0, z: -22.0 } } = {}) {
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
 
+      legChevrons[legIndex].push(chevronSamples.length);
       chevronSamples.push({
         x,
         z,
@@ -372,21 +349,24 @@ export function createRaceMode({ scene, spawn = { x: 2.0, z: -22.0 } } = {}) {
       const s = chevronSamples[i];
       const show = status !== 'FINISHED' && (s.legIndex === currentRing || s.legIndex === currentRing + 1);
       chevronMesh.setMatrixAt(i, show ? s.matrix : hiddenMatrix);
+      if (status !== 'FINISHED' && s.legIndex === currentRing + 1) {
+        chevronMesh.setColorAt(i, colNext);
+      }
     }
     chevronMesh.instanceMatrix.needsUpdate = true;
+    if (chevronMesh.instanceColor) chevronMesh.instanceColor.needsUpdate = true;
   }
 
   function refreshChevronColors() {
-    for (let i = 0; i < chevronSamples.length; i++) {
-      const s = chevronSamples[i];
-      if (status === 'FINISHED') continue;
-      if (s.legIndex === currentRing) {
-        const wave = 0.5 + 0.5 * Math.sin(animTime * 8.0 - s.orderInLeg * 0.75);
-        tmpColor.copy(colActiveA).lerp(colActiveB, wave * wave);
-        chevronMesh.setColorAt(i, tmpColor);
-      } else if (s.legIndex === currentRing + 1) {
-        chevronMesh.setColorAt(i, colNext);
-      }
+    if (status === 'FINISHED') return;
+    const active = legChevrons[currentRing];
+    if (!active || active.length === 0) return;
+    for (let k = 0; k < active.length; k++) {
+      const idx = active[k];
+      const s = chevronSamples[idx];
+      const wave = 0.5 + 0.5 * Math.sin(animTime * 8.0 - s.orderInLeg * 0.75);
+      tmpColor.copy(colActiveA).lerp(colActiveB, wave * wave);
+      chevronMesh.setColorAt(idx, tmpColor);
     }
     if (chevronMesh.instanceColor) chevronMesh.instanceColor.needsUpdate = true;
   }
@@ -450,7 +430,7 @@ export function createRaceMode({ scene, spawn = { x: 2.0, z: -22.0 } } = {}) {
         status = 'RACING';
         toastText = 'GO!';
         toastTimer = 1.1;
-        playBeep(880, 0.14, 0.09);
+        sound?.playRaceGo?.();
       }
       return;
     }
@@ -487,17 +467,18 @@ export function createRaceMode({ scene, spawn = { x: 2.0, z: -22.0 } } = {}) {
     currentRing++;
     if (currentRing >= RACE_RINGS.length) {
       status = 'FINISHED';
-      if (bestTime === null || elapsed < bestTime) {
+      const isNewBest = bestTime === null || elapsed < bestTime;
+      if (isNewBest) {
         bestTime = elapsed;
         saveBestTime(elapsed);
       }
       toastText = `RACE COMPLETE! ${formatRaceTime(elapsed)}`;
       toastTimer = 5.0;
-      playBeep(1046, 0.25, 0.1);
+      sound?.playRaceFinish?.(isNewBest);
     } else {
       toastText = `RING ${currentRing} / ${RACE_RINGS.length}`;
       toastTimer = 1.4;
-      playBeep(740 + currentRing * 18, 0.11, 0.08);
+      sound?.playRaceRing?.(currentRing, RACE_RINGS.length);
     }
     refreshRingStyles();
     refreshChevronMatrices();

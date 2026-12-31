@@ -29,13 +29,61 @@ export function setFoliageSunDirection(dir) {
   foliageSunDir.copy(dir).normalize();
 }
 
+/** Shared wind clock for all foliage; advance it once per frame with updateFoliage(). */
+const foliageWind = { uTime: { value: 0 }, uWind: { value: 1 } };
+export function updateFoliage(time, strength = foliageWind.uWind.value) {
+  foliageWind.uTime.value = time;
+  foliageWind.uWind.value = strength;
+}
+
+const glslNum = (v) => Number(v).toFixed(4);
+const MACRO_NOISE = /* glsl */ `
+  float macroHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  float macroNoise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(macroHash(i), macroHash(i + vec2(1.0, 0.0)), u.x), mix(macroHash(i + vec2(0.0, 1.0)), macroHash(i + vec2(1.0, 1.0)), u.x), u.y);
+  }
+`;
+
+/**
+ * Large-scale colour and roughness variation in world space, so tiled textures
+ * stop repeating visibly from the air. Only the material's shading changes.
+ */
+export function addMacroVariation(mat, key, { scale = 0.02, strength = 0.1, tint = [1, 1, 1], tintStrength = 0, rough = 0.08 } = {}) {
+  mat.customProgramCacheKey = () => `macro-${key}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying vec3 vMacroP;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>',
+      /* glsl */ `#include <project_vertex>
+      vec4 macroWorld = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        macroWorld = instanceMatrix * macroWorld;
+      #endif
+      vMacroP = (modelMatrix * macroWorld).xyz;`
+    );
+    shader.fragmentShader = 'varying vec3 vMacroP;\n' + MACRO_NOISE + shader.fragmentShader
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `#include <map_fragment>
+        vec2 macroUv = vMacroP.xz + vMacroP.yy * vec2(0.61, -0.53);
+        float macroN = macroNoise(macroUv * ${glslNum(scale)}) * 0.65 + macroNoise(macroUv * ${glslNum(scale * 3.7)} + 17.0) * 0.35;
+        diffuseColor.rgb *= 1.0 + (macroN - 0.5) * ${glslNum(strength * 2)};
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(${tint.map(glslNum).join(', ')}), smoothstep(0.55, 0.85, macroN) * ${glslNum(tintStrength)});`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        /* glsl */ `#include <roughnessmap_fragment>
+        roughnessFactor = clamp(roughnessFactor * (1.0 + (macroN - 0.5) * ${glslNum(rough * 2)}), 0.04, 1.0);`
+      );
+  };
+  mat.needsUpdate = true;
+  return mat;
+}
+
 let cachedFoliageMaps;
 function foliageMaps() {
   return (cachedFoliageMaps ??= pbrFoliage({ w: 256, seed: 31 }));
 }
-
-/** Mottled foliage colour map; mapped onto the crowns' own 0-1 UVs. */
-export const leafTexture = () => foliageMaps().map;
 
 /** Shared PBR foliage material with smoother leaf relief and subtle golden-hour translucency. */
 export function createFoliageMaterial(extra = {}) {
@@ -48,9 +96,24 @@ export function createFoliageMaterial(extra = {}) {
     roughness: 1.0,
     ...extra,
   });
-  mat.customProgramCacheKey = () => 'foliage-sss-v1';
+  mat.customProgramCacheKey = () => 'foliage-sss-wind-v2';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunDir = { value: foliageSunDir };
+    shader.uniforms.uTime = foliageWind.uTime;
+    shader.uniforms.uWind = foliageWind.uWind;
+    // gentle sway: the top of each crown moves most, every tree on its own phase
+    shader.vertexShader = 'uniform float uTime;\nuniform float uWind;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      /* glsl */ `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec3 swayRoot = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+        float swayPhase = swayRoot.x * 0.37 + swayRoot.z * 0.23;
+        float swayW = clamp(transformed.y * 0.5 + 0.5, 0.0, 1.0);
+        float gust = 0.6 + 0.6 * (sin(uTime * 0.45 + swayPhase * 0.2) * 0.5 + 0.5);
+        transformed.x += (sin(uTime * 1.6 + swayPhase) * 0.035 + sin(uTime * 3.7 + swayPhase * 1.7) * 0.012) * swayW * uWind * gust;
+        transformed.z += cos(uTime * 1.3 + swayPhase * 1.3) * 0.028 * swayW * uWind * gust;
+      #endif`
+    );
     shader.fragmentShader =
       'uniform vec3 uSunDir;\n' +
       shader.fragmentShader.replace(
@@ -105,7 +168,8 @@ export function campusMaterials() {
     clearcoatRoughness: 0.05,
     ior: 1.5,
     reflectivity: 0.95,
-    envMapIntensity: 1.5,
+    specularIntensity: 1.0,
+    envMapIntensity: 1.7,
   });
   const waterMat = (color, roughness = 0.12, metalness = 0.18) => new THREE.MeshPhysicalMaterial({
     color,
@@ -188,6 +252,18 @@ export function campusMaterials() {
     greenBin: std(0x0f9a86, 0.45),
     darkRoof: roofMat(0x5b6472, 0.44, 70),
   };
+
+  // world-space variation: dry patches in the grass, worn tarmac, weathered walls and roofs
+  const vary = (keys, options) => keys.forEach((k) => addMacroVariation(shared[k], k, options));
+  vary(['grass'], { scale: 0.018, strength: 0.13, tint: [1.08, 1.0, 0.78], tintStrength: 0.35, rough: 0.06 });
+  vary(['lawn', 'moss'], { scale: 0.022, strength: 0.1, tint: [1.06, 1.0, 0.8], tintStrength: 0.25, rough: 0.06 });
+  vary(['asphalt'], { scale: 0.03, strength: 0.06, tint: [0.92, 0.92, 0.95], tintStrength: 0.2, rough: 0.12 });
+  vary(['earth', 'concrete', 'gravel'], { scale: 0.035, strength: 0.07, rough: 0.08 });
+  vary(['brickRoad', 'pavers', 'plaza'], { scale: 0.05, strength: 0.05, rough: 0.06 });
+  vary(['paleRender', 'white', 'greyRender', 'context', 'cream', 'paleBlue', 'rawConcrete', 'redBrick', 'roseBrick', 'hallBrick', 'orangeWall', 'redWall'], { scale: 0.08, strength: 0.035, rough: 0.05 });
+  vary(['roof', 'contextRoof', 'darkRoof', 'redTile', 'tin', 'blueTin'], { scale: 0.06, strength: 0.06, rough: 0.1 });
+  // panes are never perfectly flat: each catches the sky a little differently
+  vary(['glass', 'darkGlass', 'curtain', 'tealGlass'], { scale: 0.35, strength: 0.07, rough: 0.35 });
   return shared;
 }
 
